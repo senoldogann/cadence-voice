@@ -6,9 +6,10 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 WORKDIR /app
 # Dependencies first: this layer is rebuilt only when the lock file changes.
 COPY pyproject.toml uv.lock README.md LICENSE NOTICE ./
-RUN uv sync --frozen --no-dev --no-install-project
+# The worker (python -m cadence) runs on the livekit extra: LiveKit Agents, its plugins, dotenv.
+RUN uv sync --frozen --no-dev --extra livekit --no-install-project
 COPY src ./src
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev --extra livekit
 
 FROM python:3.13-slim
 RUN useradd --create-home --uid 10001 agent
