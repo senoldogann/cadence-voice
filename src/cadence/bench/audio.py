@@ -47,7 +47,8 @@ def frame_rms(pcm: bytes, frame_bytes: int = MIC_FRAME_BYTES) -> np.ndarray:
     if count == 0:
         return np.zeros(0, dtype=np.float32)
     frames = samples[: count * per].reshape(count, per)
-    return np.sqrt((frames**2).mean(axis=1))
+    rms: np.ndarray = np.sqrt((frames**2).mean(axis=1))  # typed: older numpy stubs say Any
+    return rms
 
 
 def trim(pcm: bytes, *, relative: float = 0.05, max_s: float | None = None) -> bytes:
