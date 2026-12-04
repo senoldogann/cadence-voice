@@ -53,7 +53,20 @@ METRICS: tuple[Metric, ...] = (
         "ms",
         "measured: tool call to the first sound after its result (page murmur not simulated)",
     ),
+    Metric(
+        "dead_air_heard_ms",
+        "Longest silence during a tool, page murmur included (simulated)",
+        "ms",
+        "simulated: the page's work murmur and playback cushion replayed from its JavaScript "
+        "constants (bench/heard.py)",
+    ),
     Metric("reply_first_audio_ms", "User stops -> reply first audio", "ms", "measured"),
+    Metric(
+        "reply_heard_ms",
+        "User stops -> reply first audio heard, cushion included (simulated)",
+        "ms",
+        "simulated: the page's playback cushion (worklets.js) replayed on the measured audio",
+    ),
     Metric(
         "listening_sound_ms",
         "User stops -> first sound (listening sound when due)",
@@ -140,8 +153,18 @@ def score(results: list[dict[str, Any]]) -> dict[str, dict[str, dict[str, Any]]]
                     if r["kind"] == "work" and r["dead_air_ms"] is not None
                 ]
             ),
+            "dead_air_heard_ms": timing(
+                [
+                    r["dead_air_heard_ms"]
+                    for r in ok
+                    if r["kind"] == "work" and r.get("dead_air_heard_ms") is not None
+                ]
+            ),
             "reply_first_audio_ms": timing(
                 [t["reply_ms"] for t in turns if t["reply_ms"] is not None]
+            ),
+            "reply_heard_ms": timing(
+                [t["heard_ms"] for t in turns if t.get("heard_ms") is not None]
             ),
             "listening_sound_ms": timing(
                 [t["sound_ms"] for t in turns if t["sound_ms"] is not None]

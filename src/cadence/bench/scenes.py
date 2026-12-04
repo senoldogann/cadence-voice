@@ -20,6 +20,10 @@ measured, per kind (``manifest.KINDS``):
 Every line said to an idle agent also gives a ``turn``: the reply's first audio (measured, at the
 WebSocket) and the first sound of any kind on the page (a listening sound is simulated). A task
 request's turn is kept in the results but not scored as a reply (the tool answers it).
+
+Simulated next to the measured numbers (``heard.HeardPlayer``, the page's playback cushion and
+work murmur replayed from its JavaScript): when the reply's first audio would be heard, the
+longest silence during a tool with the page's murmur, and the session's dry spells.
 """
 
 from __future__ import annotations
@@ -35,7 +39,7 @@ import aiohttp
 
 from .audio import SoundBank
 from .manifest import Scene
-from .page import FakePage, load_ack_clips
+from .page import FakePage, load_ack_clips, load_think_clips
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +63,7 @@ class Turn:
     reply_ms: float | None  # user stopped -> first agent audio at the WebSocket
     sound_ms: float | None  # user stopped -> first sound on the page (listening sound or reply)
     ack: bool  # that first sound was a listening sound
+    heard_ms: float | None = None  # user stopped -> the reply's first audio heard (simulated)
 
 
 @dataclass
@@ -74,6 +79,10 @@ class SceneResult:
     duck_ms: float | None = None
     resumed: bool | None = None
     dead_air_ms: float | None = None
+    # the same stretch as the user would hear it, page murmur and cushion included (simulated)
+    dead_air_heard_ms: float | None = None
+    murmurs: int | None = None  # the page's think sounds played during the tool (simulated)
+    dry_spells: int | None = None  # the cushion ran dry mid-answer this session (simulated)
     tool_called: bool | None = None
     lines: list[dict[str, Any]] = field(default_factory=list)  # side talk: expect, answered
     turns: list[Turn] = field(default_factory=list)
@@ -95,11 +104,13 @@ class SceneRunner:
         timing: Timing = Timing(),
         clock: Callable[[], float] = time.perf_counter,
         ack_clips: Callable[[str], list[bytes]] = load_ack_clips,
+        murmur_clips: Callable[[str], list[bytes]] | None = load_think_clips,
     ) -> None:
         self.sounds = sounds
         self.timing = timing
         self.clock = clock
         self.ack_clips = ack_clips
+        self.murmur_clips = murmur_clips
 
     async def run(
         self,
@@ -119,11 +130,14 @@ class SceneRunner:
                 http.ws_connect(f"{url}/ws?voice={voice}", max_msg_size=1 << 22) as ws,
             ):
                 await ws.send_str('{"type": "hello"}')
-                page = FakePage(ws, ack_clips=self.ack_clips, clock=self.clock)
+                page = FakePage(
+                    ws, ack_clips=self.ack_clips, clock=self.clock, murmur_clips=self.murmur_clips
+                )
                 page.start()
                 try:
                     await asyncio.wait_for(page.ready.wait(), self.timing.ready_s)
                     await self._play(page, scene, rep, result)
+                    result.dry_spells = page.heard.underruns
                 finally:
                     await page.close()
                     if recording is not None:
@@ -208,6 +222,13 @@ class SceneRunner:
         await self._wait(lambda: page.first_sound(ended) is not None, self.timing.after_work_s)
         heard = page.first_sound(ended)
         result.dead_air_ms = page.longest_silence_ms(began, heard or self.clock())
+        # the page's cushion plays it a little later: wait for that too (simulated)
+        player = page.heard
+        await self._wait(lambda: player.first_sound(ended) is not None, self.timing.settle_s)
+        heard_late = player.first_sound(ended)
+        result.dead_air_heard_ms = player.longest_silence_ms(began, heard_late or self.clock())
+        until = heard_late or self.clock()
+        result.murmurs = sum(began <= t <= until for t in player.murmur_times)
 
     # --- helpers -------------------------------------------------------------------------
 
@@ -246,8 +267,10 @@ class SceneRunner:
         ack = any(kind == "ack" and t >= stopped_at for t, kind in page.events) and (
             sound is not None and (reply is None or sound < reply)
         )
+        heard = page.heard.first_sound(stopped_at, ("agent",))
         return Turn(
             reply_ms=None if reply is None else (reply - stopped_at) * 1000,
             sound_ms=None if sound is None else (sound - stopped_at) * 1000,
             ack=ack,
+            heard_ms=None if heard is None or reply is None else (heard - stopped_at) * 1000,
         )

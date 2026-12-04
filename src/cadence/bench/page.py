@@ -8,6 +8,10 @@ speech gate opens and resumes it on ``resume`` (or after the page's own fallback
 sounds (``acks``) it plays one with the page's timing rule (simulated: the page's chance roll and
 its word rules are left out, so it plays whenever one is due).
 
+``heard`` (``heard.HeardPlayer``) replays the same events through the real page's playback
+cushion and work murmur, read from its JavaScript: what the user would hear, simulated. It is
+passive: the reports to the server stay those of the player above.
+
 Everything is timed with ``time.perf_counter`` and kept for scoring; ``recording`` holds the mic
 and the speaker side by side for the comparison video. No echo, no room: one clean voice.
 """
@@ -35,6 +39,7 @@ from .audio import (
     resample,
     write_wav,
 )
+from .heard import HeardPlayer, PageConstants, read_page_constants
 
 FRAME_S = 0.02
 TALKING_RMS = 0.015  # the page's floor for "the user is loud now"
@@ -70,9 +75,13 @@ class FakePage:
         *,
         ack_clips: Callable[[str], list[bytes]] | None = None,
         clock: Callable[[], float] = time.perf_counter,
+        murmur_clips: Callable[[str], list[bytes]] | None = None,
+        page_constants: PageConstants | None = None,
     ) -> None:
         self.ws = ws
         self._ack_clips = ack_clips  # folder name -> 24 kHz clips (None: no listening sounds)
+        self._murmur_clips = murmur_clips  # folder name -> its think sounds (None: no murmur)
+        self.heard = HeardPlayer(page_constants or read_page_constants())
         self._clock = clock
         self.queue = bytearray()  # agent audio received and not yet played
         self.clip = bytearray()  # a listening sound playing (before the agent's audio)
@@ -178,6 +187,7 @@ class FakePage:
             if message.type == aiohttp.WSMsgType.BINARY:
                 self.queue.extend(message.data)
                 self.arrivals.append((now, len(message.data)))
+                self.heard.audio(message.data, now)
             elif message.type == aiohttp.WSMsgType.TEXT:
                 self.on_message(json.loads(message.data), now)
             else:
@@ -189,6 +199,8 @@ class FakePage:
             self.ready.set()
         elif kind == "acks" and self._ack_clips is not None:
             self.acks = self._ack_clips(str(data.get("folder", "default")))
+            if self._murmur_clips is not None:
+                self.heard.murmurs = self._murmur_clips(str(data.get("folder", "default")))
         elif kind == "turns":
             self.own_turns = bool(data.get("own"))
         elif kind == "gate":
@@ -200,6 +212,7 @@ class FakePage:
             self.held = False
             self.queue.clear()
             self.clip.clear()
+            self.heard.stop()
             self.events.append((now, "stop"))
         elif kind == "speech" and data.get("phase") == "start":
             self.speech_id = int(data.get("id", 0))
@@ -208,6 +221,7 @@ class FakePage:
             self._spoke_from = 0.0
         elif kind == "working":
             self.working = bool(data.get("on"))
+            self.heard.set_working(self.working)
             self.events.append((now, "working_on" if self.working else "working_off"))
         elif kind == "caption":
             self.captions[str(data.get("who"))] = str(data.get("text", ""))
@@ -219,6 +233,7 @@ class FakePage:
         self.gate_open = is_open
         if not is_open:
             return
+        self.heard.gate_opened()
         if self.clip and not self.queue:  # our own listening sound alone: just drop it
             self.clip.clear()
             return
@@ -273,6 +288,7 @@ class FakePage:
             self.played_ms += ms
             self.agent_played_ms += ms
         self.ticks.append(Tick(now, source))
+        self.heard.tick(now, held=self.held, gate_open=self.gate_open)
         self.speaker_frames.append(chunk.ljust(SPEAKER_FRAME_BYTES, b"\0"))
 
     def _maybe_ack(self, loud_now: bool, now: float) -> None:
@@ -293,7 +309,9 @@ class FakePage:
         if now - last_audio < 0.5:
             return
         self._acked_this_turn = True
-        self.clip.extend(self.acks[self._ack_index % len(self.acks)])
+        clip = self.acks[self._ack_index % len(self.acks)]
+        self.clip.extend(clip)
+        self.heard.audio(clip, now, source="ack")
         self._ack_index += 1
         self.events.append((now, "ack"))
 
@@ -307,8 +325,9 @@ class FakePage:
         }
 
 
-def load_ack_clips(folder: str) -> list[bytes]:
-    """The page's listening sounds of ``folder`` (``static/acks/<folder>``), 24 kHz PCM."""
+def load_ack_clips(folder: str, kind: str | None = None) -> list[bytes]:
+    """The page's listening sounds of ``folder`` (``static/acks/<folder>``), 24 kHz PCM; of
+    one ``kind`` only when given ("think": the murmur's)."""
     from ..local.server import STATIC
 
     base = STATIC / "acks" / folder
@@ -316,4 +335,13 @@ def load_ack_clips(folder: str) -> list[bytes]:
     if not index.is_file():
         return []
     entries = json.loads(index.read_text(encoding="utf-8"))
-    return [(base / str(entry["file"])).read_bytes() for entry in entries]
+    return [
+        (base / str(entry["file"])).read_bytes()
+        for entry in entries
+        if kind is None or entry.get("kind") == kind
+    ]
+
+
+def load_think_clips(folder: str) -> list[bytes]:
+    """The think sounds ("hmm") the page's work murmur picks from."""
+    return load_ack_clips(folder, "think")
