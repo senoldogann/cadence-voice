@@ -1,0 +1,34 @@
+local/probe_addressee_judge.py, 2026-12-04 23:30-23:45 EET, model gemini-3.5-flash-lite (free tier), Apple M4 (load 10-60: other jobs)
+Lines written, not spoken; each opens with one word and a comma. 'held' = opener not named in the locale's prompt.
+
+## Run 1: the bridge's own timeout (3 s), 0.5 s between calls
+(saved from its console; only the summary lines and misses)
+== tr: for the assistant -> assistant 27, other 0, none 17 (of 44); for someone else -> other 15, assistant 0, none 0 (of 15); 3 not judged (prefilter)
+   held-out openers right: assistant 12/22, other 8/8; latency p50 682 ms, p95 2907 ms (n=39)
+== en: for the assistant -> assistant 17, other 0, none 11 (of 28); for someone else -> other 7, assistant 0, none 3 (of 10)
+   held-out openers right: assistant 4/10, other 2/4; latency p50 646 ms, p95 1165 ms (n=24)
+requests sent 101, rate-limited 7 (the 429s were retried after 30 s; 'none' = timeouts at 3 s)
+
+## Run 2: --timeout 15 (every line gets a verdict unless Google refuses it), 1 s between calls
+model gemini-3.5-flash-lite, rounds 1, timeout 15.0 s
+  prefilter: not judged, answered «Peki, bir sonraki adım ne?»
+  prefilter: not judged, answered «Bak, şunu bir daha anlatır mısın?»
+  MISS tr want=assistant got=None [http_503 719 ms] (shown) «Doğru, ama fiyatı ne kadardı?»
+  MISS tr want=assistant got=None [timeout 15067 ms] (held) «Bence, bu plan biraz riskli değil mi?»
+  MISS tr want=assistant got=None [http_503 569 ms] (held) «Ayrıca, akşam yemeği için bir tarif lazım.»
+  prefilter: not judged, answered «Bu arada, saat kaç?»
+  MISS tr want=assistant got=None [timeout 15909 ms] (held) «Tabii, ama kısa tut lütfen.»
+  MISS tr want=assistant got=None [http_503 809 ms] (held) «Olur, o zaman yarın sabah bakalım.»
+  MISS tr want=assistant got=None [http_503 565 ms] (shown) «Takvim, yarın neler var?»
+  MISS tr want=other got=None [http_503 414 ms] (shown) «Umut, telefonu bana verir misin?»
+  MISS tr want=other got=None [http_503 495 ms] (held) «Barış, ayakkabılarını giy, geç kalıyoruz.»
+== tr: for the assistant -> assistant 38, other 0, none 6 (of 44); for someone else -> other 13, assistant 0, none 2 (of 15); 3 not judged (prefilter)
+   held-out openers right: assistant 18/22, other 7/8; latency p50 2950 ms, p95 8746 ms, max 11869 ms (n=48); in by 1.0 s 22, by 3.0 s (the bridge's timeout) 24
+  MISS en want=assistant got=None [http_503 569 ms] (held) «Perfect, now summarize it for me.»
+  MISS en want=assistant got=None [http_503 1097 ms] (held) «Basically, I want a list of three options.»
+  MISS en want=assistant got=None [http_503 808 ms] (shown) «Fine, go with the first one.»
+  MISS en want=other got=None [http_503 336 ms] (held) «Jack, turn the TV down.»
+  MISS en want=other got=None [http_503 516 ms] (held) «Olivia, your dad is on the phone.»
+== en: for the assistant -> assistant 25, other 0, none 3 (of 28); for someone else -> other 8, assistant 0, none 2 (of 10); 0 not judged (prefilter)
+   held-out openers right: assistant 8/10, other 2/4; latency p50 5333 ms, p95 8676 ms, max 8908 ms (n=33); in by 1.0 s 15, by 3.0 s (the bridge's timeout) 15
+requests sent 94, rate-limited 0

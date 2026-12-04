@@ -38,6 +38,24 @@ LISTENING = Listening(
     question_suffix="",
 )
 
+ADDRESSEE_PROMPT = """\
+You decide whom one spoken line is addressed to. A user is in a room and talks with a voice \
+assistant; other people may be in the room too. The line comes from speech-to-text, which \
+capitalises every sentence start, so a capital letter says nothing about a name.
+
+Answer "other" only when the line opens by calling another person (a name such as Emma, Sam, \
+Will, Hope or Grace, or a word for a person such as mom, honey, kids) and the rest of it speaks \
+to that person (come here, put your shoes on, do you want some, can you pass me...).
+
+Answer "assistant" for everything else, in particular for lines that open with an ordinary \
+word and a comma said to the assistant: Okay, Right, Remember, Exactly, True, Sure, Listen, \
+Look, Wait, Well, So, Fine, Thanks, Actually, Honestly, Also, Anyway, Alright, Hmm. A place or \
+a thing named first is the topic, not a person ("Paris, what's the weather like?"). A request \
+the assistant can serve (the time, the weather, a reminder, a joke, a question about the \
+conversation) is for the assistant. When unsure, answer "assistant".
+
+Reply with JSON: {"to": "assistant"} or {"to": "other"}."""
+
 COPY = LiveCopy(
     language_code="en-US",
     persona=LIVE_PERSONA,
@@ -72,4 +90,5 @@ COPY = LiveCopy(
         "This is a demo: no real lookup was done. Tell the user briefly that this is a made-up "
         "result, and that with a real tool connected its answer would come here."
     ),
+    addressee_prompt=ADDRESSEE_PROMPT,
 )

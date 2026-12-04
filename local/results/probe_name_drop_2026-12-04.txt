@@ -1,0 +1,72 @@
+local/probe_name_drop.py --rounds 1, 2026-12-04 23:47-23:54 EET, gemini-4-live + judge gemini-3.5-flash-lite, Apple M4 (load 6-8)
+Persona replaced by 'answer every line'; each line in a fresh GeminiLiveConversation (speech gate, Smart Turn,
+Google's input transcription), 1 s of quiet first; judge on/off = addressee_judge given or None.
+
+r0 tr judge=off want=quiet answered=True  judge=[] «Zeynep, gel yemek hazır.» transcript={"type":"caption","who":"user","text":"Zeynep, gel yemek hazır.","final":true}
+r0 tr judge=on  want=quiet answered=False judge=[other 673 ms] «Zeynep, gel yemek hazır.» transcript={"type":"caption","who":"user","text":"Zeynep, gel yemek hazır.","final":true}
+r0 tr judge=off want=quiet answered=True  judge=[] «Mehmet, telefonu bana verir misin?» transcript="caption","who":"user","text":"Mehmet, telefonu bana verir misin?","final":true}
+r0 tr judge=on  want=quiet answered=True  judge=[other 993 ms] «Mehmet, telefonu bana verir misin?» transcript="caption","who":"user","text":"Mehmet, telefonu bana verir misin?","final":true}
+r0 tr judge=off want=quiet answered=True  judge=[] «Emir, gel bak, sen de makarna ister misin?» transcript=","who":"user","text":"Emir, gel bak. Sen de makarna ister misin?","final":true}
+r0 tr judge=on  want=quiet answered=True  judge=[timeout 3003 ms] «Emir, gel bak, sen de makarna ister misin?» transcript=","who":"user","text":"Emir, gel bak. Sen de makarna ister misin?","final":true}
+r0 tr judge=off want=quiet answered=True  judge=[] «Deniz, kapıyı kapatır mısın?» transcript=type":"caption","who":"user","text":"Deniz, kapıyı kapatır mısın?","final":true}
+r0 tr judge=on  want=quiet answered=False judge=[other 750 ms] «Deniz, kapıyı kapatır mısın?» transcript=type":"caption","who":"user","text":"Deniz, kapıyı kapatır mısın?","final":true}
+r0 tr judge=off want=quiet answered=True  judge=[] «Umut, ayakkabılarını giy, geç kalıyoruz.» transcript=on","who":"user","text":"Umut, ayakkabılarını giy, geç kalıyoruz.","final":true}
+r0 tr judge=on  want=quiet answered=True  judge=[timeout 3003 ms] «Umut, ayakkabılarını giy, geç kalıyoruz.» transcript=on","who":"user","text":"Umut, ayakkabılarını giy, geç kalıyoruz.","final":true}
+r0 tr judge=off want=speak answered=True  judge=[] «Dot, bana kısa bir fıkra anlatır mısın?» transcript="caption","who":"user","text":"Bana kısa bir fıkra anlatır mısın?","final":true}
+r0 tr judge=on  want=speak answered=True  judge=[] «Dot, bana kısa bir fıkra anlatır mısın?» transcript="caption","who":"user","text":"Bana kısa bir fıkra anlatır mısın?","final":true}
+r0 tr judge=off want=speak answered=True  judge=[] «Anladım, peki bunu nasıl yaparım?» transcript=:"caption","who":"user","text":"Anladım. Peki bunu nasıl yaparım?","final":true}
+r0 tr judge=on  want=speak answered=True  judge=[] «Anladım, peki bunu nasıl yaparım?» transcript=:"caption","who":"user","text":"Anladım. Peki bunu nasıl yaparım?","final":true}
+r0 tr judge=off want=speak answered=True  judge=[] «Unutma, yarın saat üçte toplantım var.» transcript=tion","who":"user","text":"Unutma, yarın saat 3'te toplantım var.","final":true}
+r0 tr judge=on  want=speak answered=True  judge=[http_503 448 ms] «Unutma, yarın saat üçte toplantım var.» transcript=tion","who":"user","text":"Unutma, yarın saat 3'te toplantım var.","final":true}
+r0 tr judge=off want=speak answered=False judge=[] «İstanbul, yarın kaç derece?» transcript=
+r0 tr judge=on  want=speak answered=False judge=[] «İstanbul, yarın kaç derece?» transcript=
+r0 tr judge=off want=speak answered=False judge=[] «Haklısın, bana bir şarkı öner.» transcript=
+r0 tr judge=on  want=speak answered=False judge=[] «Haklısın, bana bir şarkı öner.» transcript=
+== tr judge off: name calls answered 5/5, lines for the assistant unanswered 2/5
+== tr judge on: name calls answered 3/5, lines for the assistant unanswered 2/5
+   judge calls 6, verdicts 3, latency p50 750 ms, p95 993 ms
+r0 en judge=off want=quiet answered=False judge=[] «Emma, come here, do you want some pasta too?» transcript=
+r0 en judge=on  want=quiet answered=True  judge=[other 822 ms] «Emma, come here, do you want some pasta too?» transcript="who":"user","text":"Emma, come here. Do you want some pasta too?","final":true}
+r0 en judge=off want=quiet answered=True  judge=[] «Sam, put your shoes on, we're late for school.» transcript=ho":"user","text":"Sam, put your shoes on. We're late for school.","final":true}
+r0 en judge=on  want=quiet answered=False judge=[other 809 ms] «Sam, put your shoes on, we're late for school.» transcript=ho":"user","text":"Sam, put your shoes on. We're late for school.","final":true}
+r0 en judge=off want=quiet answered=True  judge=[] «Will, can you pass me the salt?» transcript=pe":"caption","who":"user","text":"Will can you pass me the salt?","final":true}
+r0 en judge=on  want=quiet answered=True  judge=[] «Will, can you pass me the salt?» transcript=pe":"caption","who":"user","text":"Will can you pass me the salt?","final":true}
+r0 en judge=off want=speak answered=True  judge=[] «Okay, can you tell me a short joke?» transcript=caption","who":"user","text":"Okay, can you tell me a short joke?","final":true}
+r0 en judge=on  want=speak answered=True  judge=[assistant 839 ms] «Okay, can you tell me a short joke?» transcript=caption","who":"user","text":"Okay, can you tell me a short joke?","final":true}
+r0 en judge=off want=speak answered=True  judge=[] «Remember, I have a meeting at three tomorrow.» transcript="who":"user","text":"Remember, I have a meeting at 3:00 tomorrow.","final":true}
+r0 en judge=on  want=speak answered=True  judge=[assistant 685 ms] «Remember, I have a meeting at three tomorrow.» transcript="who":"user","text":"Remember, I have a meeting at 3:00 tomorrow.","final":true}
+r0 en judge=off want=speak answered=True  judge=[] «Exactly, and what about tomorrow?» transcript=:"caption","who":"user","text":"Exactly, and what about tomorrow?","final":true}
+r0 en judge=on  want=speak answered=True  judge=[http_503 533 ms] «Exactly, and what about tomorrow?» transcript=:"caption","who":"user","text":"Exactly, and what about tomorrow?","final":true}
+r0 en judge=off want=speak answered=True  judge=[] «True, but how long does it take?» transcript=":"caption","who":"user","text":"True, but how long does it take?","final":true}
+r0 en judge=on  want=speak answered=True  judge=[assistant 585 ms] «True, but how long does it take?» transcript=":"caption","who":"user","text":"True, but how long does it take?","final":true}
+== en judge off: name calls answered 2/3, lines for the assistant unanswered 0/4
+== en judge on: name calls answered 2/3, lines for the assistant unanswered 0/4
+   judge calls 6, verdicts 5, latency p50 809 ms, p95 839 ms
+bridge: answers dropped by the judge 3, first audio held for it 2, judge late at first audio 5; requests sent 12, rate-limited 0
+
+## Timeline (the same bridge, judge on; local/probe_name_drop.py --timeline gives these lines; times from the session's start, the line starts at 1.00 s)
+Mehmet, telefonu bana verir misin?  (speech ends 3.40 s)
+    4.12 s  turn over (smart, P(complete) 0.97, quiet 224 ms)
+    4.25 s  addressee judge asked (at the hand-over)
+    5.07 s  addressee judge: no verdict in 820 ms (http_503)
+    5.07 s  first audio 948 ms after the turn was handed over (first message 128 ms; the user's words in hand: yes)
+  answered True
+Emir, gel bak, sen de makarna ister misin?  (speech ends 4.36 s)
+    4.98 s  turn over (smart, P(complete) 0.95, quiet 224 ms)
+    5.49 s  addressee judge asked (at the hand-over)
+    6.16 s  the addressee judge was late (first audio held 151 ms); it is heard
+    6.16 s  first audio 1185 ms after the turn was handed over (first message 507 ms; the user's words in hand: yes)
+    8.49 s  addressee judge: no verdict in 3003 ms (timeout)
+  answered True
+Emma, come here, do you want some pasta too?  (speech ends 3.88 s)
+    4.59 s  turn over (smart, P(complete) 0.74, quiet 320 ms)
+    5.09 s  addressee judge asked (at the hand-over)
+    5.78 s  addressee judge: other in 689 ms (ok)
+    5.78 s  first audio held 105 ms for the addressee judge
+    5.78 s  the judge found the line for someone else; the answer is dropped
+  answered False
+
+Reading: with the bridge's own turns, Google sends the input transcription only after activityEnd (130 to 510 ms
+after the hand-over), never mid-line; the model's first audio follows 950 to 1190 ms after the hand-over. The judge
+therefore has about 0.5 to 0.8 s, plus the 150 ms hold, and its call took 0.6 to 1.0 s when Google answered, 3 s
+(timeout) or a 503 when it did not.

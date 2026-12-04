@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 
 from aiohttp import web
 
-from .local import turn_end
+from .local import addressee, turn_end
 from .local.gemini_live import (
     DEFAULT_MODEL,
     DEFAULT_VOICES,
@@ -83,6 +83,9 @@ class VoiceAgent:
     overrides ``GEMINI_API_KEY``. ``allowed_origins`` lists the exact origins of other sites whose
     pages may connect and load the client (``("https://app.example.com",)``). ``authorize`` is your
     own check of each session request (a login cookie, a token), sync or async.
+    ``addressee_judge`` asks a fast text model whom a line opening with "Name," is for, and
+    drops the answer to one said to someone else in the room (on when the copy has an
+    ``addressee_prompt`` and a key is set; ``CADENCE_ADDRESSEE_JUDGE=off`` turns it off).
     """
 
     copy: LiveCopy
@@ -94,7 +97,10 @@ class VoiceAgent:
     api_key: str | None = None
     allowed_origins: Iterable[str] = ()
     authorize: Authorize | None = None
+    addressee_judge: bool = True
     _judge: turn_end.Judge | None = field(default=None, init=False, repr=False)
+    _addressee: addressee.GeminiAddresseeJudge | None = field(default=None, init=False, repr=False)
+    _addressee_made: bool = field(default=False, init=False, repr=False)
     _loaded: bool = field(default=False, init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -125,7 +131,25 @@ class VoiceAgent:
             turn_judge=self._judge,
             copy=self.copy,
             api_key=self.api_key,
+            addressee_judge=self._addressee_judge(),
         )
+
+    def _addressee_judge(self) -> addressee.GeminiAddresseeJudge | None:
+        """One judge for every session of this agent, made on the first."""
+        if not self._addressee_made:
+            self._addressee_made = True
+            if self.addressee_judge:
+                self._addressee = addressee.make_judge(self.copy.addressee_prompt, self.api_key)
+            log.info(
+                "addressee judge: %s",
+                f"on ({addressee.JUDGE_MODEL})" if self._addressee else "off",
+            )
+        return self._addressee
+
+    async def aclose(self) -> None:
+        """Close what the sessions share (the addressee judge's HTTP session)."""
+        if self._addressee is not None:
+            await self._addressee.aclose()
 
     def app(self, *, test_controls: bool = False) -> web.Application:
         """The page (``/``), the client (``/static/cadence-voice.js``) and the session (``/ws``).
@@ -138,6 +162,9 @@ class VoiceAgent:
         async def load(_: web.Application) -> None:
             await self.load()
 
+        async def close(_: web.Application) -> None:
+            await self.aclose()
+
         app = build_app(
             factory,
             test_controls=test_controls,
@@ -145,6 +172,7 @@ class VoiceAgent:
             authorize=self.authorize,
         )
         app.on_startup.append(load)
+        app.on_cleanup.append(close)
         return app
 
     def mount(self, parent: web.Application, prefix: str = "/voice") -> None:

@@ -115,6 +115,11 @@ class LiveCopy:
     # on the way and the made-up result it hands back. Empty: the copy has no demo.
     demo_status: tuple[str, ...] = ()
     demo_result: str = ""
+    # The addressee judge's instruction (``cadence.local.addressee``): a line that opens with one
+    # word and a comma ("Emir, gel bak, ...") is shown to a fast text model with the last few
+    # lines, which answers whether it is for the assistant or for someone else in the room; the
+    # bridge drops the answer to the latter. Empty: no judge for this copy, nothing dropped.
+    addressee_prompt: str = ""
 
     def __post_init__(self) -> None:
         for field, placeholder in (

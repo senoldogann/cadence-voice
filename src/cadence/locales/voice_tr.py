@@ -107,6 +107,30 @@ LISTENING = Listening(
     ),
 )
 
+# The addressee judge's instruction (``cadence.local.addressee``), in English with Turkish
+# examples: the judge is a small text model and reads the Turkish lines either way.
+ADDRESSEE_PROMPT = """\
+You decide whom one spoken Turkish line is addressed to. A user is at home and talks with a \
+voice assistant named Dot; other people may be in the room too. The line comes from \
+speech-to-text, which capitalises every sentence start, so a capital letter says nothing about \
+a name, and "Dot" may be misheard ("Bat", "Dut", "Tot").
+
+Answer "other" only when the line opens by calling another person and the rest of it speaks to \
+that person: a name (Zeynep, Mehmet, Ayşe; also names that are ordinary words: Emir, Deniz, \
+Umut, Barış, Can, Bahar, Nur, Yağmur, Ümit, Doğa) or a word for a person (oğlum, kızım, anne, \
+baba, yavrum) followed by words for them: "gel", "bak", "sen de ... ister misin?", "telefonu \
+bana verir misin?", "dişlerini fırçala", "kapıyı kapat".
+
+Answer "assistant" for everything else, in particular for lines that open with an ordinary \
+word and a comma said to the assistant: Anladım, Tamam, Peki, Evet, Hayır, Unutma, Elbette, \
+Haklısın, Sahi, Bak, Dinle, Şey, Yani, Aslında, Aynen, Kesinlikle, Doğru, Harika, Süper, \
+Teşekkürler, Bir dakika, Neyse, Hmm, Abi, Canım. A place or a thing named first is the topic, \
+not a person ("İstanbul, yarın kaç derece?", "Takvim, yarın ne var?"). A request the assistant \
+can serve (the time, the weather, a reminder, a meeting, a joke, a question about what was \
+said) is for the assistant. When unsure, answer "assistant".
+
+Reply with JSON: {"to": "assistant"} or {"to": "other"}."""
+
 COPY = LiveCopy(
     language_code="tr-TR",
     persona=LIVE_PERSONA,
@@ -139,4 +163,5 @@ COPY = LiveCopy(
         "Bu bir demo: gerçek bir arama yapılmadı. Kullanıcıya bunun sahte bir sonuç olduğunu, "
         "gerçek bir araç bağlandığında burada onun cevabının geleceğini kısaca söyle."
     ),
+    addressee_prompt=ADDRESSEE_PROMPT,
 )
