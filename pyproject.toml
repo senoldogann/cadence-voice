@@ -52,6 +52,7 @@ cadence-voice = "cadence.local.__main__:main"
 cadence-eval = "cadence.simulation:main"
 cadence-latency = "cadence.metrics:main"
 cadence-doctor = "cadence.doctor:main"
+cadence-bench = "cadence.bench.cli:main"
 
 [dependency-groups]
 dev = [
@@ -84,6 +85,7 @@ source = ["cadence"]
 omit = [
   "src/cadence/__main__.py",
   "src/cadence/local/__main__.py",
+  "src/cadence/bench/__main__.py",
   "src/cadence/local/apple.py",
   "src/cadence/local/swift_build.py",
 ]

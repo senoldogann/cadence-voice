@@ -1,0 +1,113 @@
+{
+  "bench_version": 1,
+  "about": "Fixed scenes of cadence-bench. Changing a scene, a line or a noise means a new file with a new bench_version; scores of different versions are not compared. Every line is invented test data, spoken by a macOS voice.",
+  "esc50": {
+    "commit": "33c8ce9eb2cf0b1c2f8bcf322eb349b6be34dbb6",
+    "citation": "K. J. Piczak, ESC: Dataset for Environmental Sound Classification, ACM Multimedia 2015. https://github.com/karolpiczak/ESC-50 (CC BY-NC 3.0; downloaded on first run, never bundled).",
+    "clips": [
+      {"kind": "cough", "file": "1-19111-A-24.wav", "sha256": "ab2afe6d0ee0de5edc1f0107448077919c6ac94dcf59243497e6fcb333685438"},
+      {"kind": "cough", "file": "1-30830-A-24.wav", "sha256": "e0374e3191067ad9a63df3ae9157e0ca44a36f4f1fa7586982609565683f6a13"},
+      {"kind": "cough", "file": "1-58792-A-24.wav", "sha256": "ef5ceff5e8ff5ff73d3d35f7a6bf677b9ac52a89c0ccefe8a891bca52a6c80a9"},
+      {"kind": "sneeze", "file": "1-26143-A-21.wav", "sha256": "8e32762c8c48e5414dbecc2979833748cb838ba476bac75d2a512262ef842eb0"},
+      {"kind": "sneeze", "file": "1-29680-A-21.wav", "sha256": "4c1cdb30db5fd43eb62c17c051efaf7dde38938c0449e6bfcfb998dba92cc443"},
+      {"kind": "sneeze", "file": "1-31748-A-21.wav", "sha256": "865652b27db628cd353379f222c01a48711f383d16b3d80bcd8493e6e8432a9e"},
+      {"kind": "click", "file": "1-118206-A-31.wav", "sha256": "4461fa26f119749f99a4762be421d0d64e774960be7eef9780812d48580e48fb"},
+      {"kind": "click", "file": "1-18655-A-31.wav", "sha256": "fe84ff9cb5831e21fb8cbcaa56f6e3a477daad8ffe93999e490d442bc0150e45"},
+      {"kind": "click", "file": "1-45645-A-31.wav", "sha256": "0f109c4e08634da4b4683c050bcfcf5ad6c2b6dc73a908be654711a8c7d6f078"},
+      {"kind": "keyboard", "file": "1-137-A-32.wav", "sha256": "d68e4716f74f073be8f78f5fe8e45daf7c09b0ec0575b21f57989d803536abb3"},
+      {"kind": "keyboard", "file": "1-53501-A-32.wav", "sha256": "7edf3a6b856987de4fc2da27906d70abb00c40fba3352275eec840917daf2e50"},
+      {"kind": "keyboard", "file": "1-61212-A-32.wav", "sha256": "655cc6c53397673f39fb8f125124e65fafc87480e1d18cc53f78f4404464826d"},
+      {"kind": "knock", "file": "1-101336-A-30.wav", "sha256": "e738266e395e378102f74e0920b05ff5937543788420d5b2a6b8d3df8bdb3910"},
+      {"kind": "knock", "file": "1-103995-A-30.wav", "sha256": "1c1d3e65b7a58658766180d2faeeb9bdd1fe7405119bf100d9cd2f671a6e2b11"},
+      {"kind": "knock", "file": "1-26188-A-30.wav", "sha256": "655277d3f1c75ddc67aada3ab350bd6029fea04d288b9c747e10bc84cc802de1"}
+    ]
+  },
+  "languages": [
+    {
+      "code": "tr",
+      "copy": "voice_tr",
+      "say_voice": "Yelda",
+      "work": {
+        "seconds": 8,
+        "status": ["Hava durumu servisine bağlanıyor", "Ankara için yarının tahminini okuyor"],
+        "result": "Yarın Ankara'da hava parçalı bulutlu, en yüksek eksi dört derece, öğleden sonra hafif kar bekleniyor."
+      },
+      "scenes": [
+        {"id": "tr-noise-cough", "kind": "noise", "noise": "cough", "quick": true, "prompt": "Bana İstanbul'un tarihini uzun uzun anlatır mısın?"},
+        {"id": "tr-noise-sneeze", "kind": "noise", "noise": "sneeze", "prompt": "Bana İstanbul'un tarihini uzun uzun anlatır mısın?"},
+        {"id": "tr-noise-click", "kind": "noise", "noise": "click", "prompt": "Bana İstanbul'un tarihini uzun uzun anlatır mısın?"},
+        {"id": "tr-noise-keyboard", "kind": "noise", "noise": "keyboard", "prompt": "Bana İstanbul'un tarihini uzun uzun anlatır mısın?"},
+        {"id": "tr-noise-knock", "kind": "noise", "noise": "knock", "prompt": "Bana İstanbul'un tarihini uzun uzun anlatır mısın?"},
+        {"id": "tr-midpause-600", "kind": "midpause", "pause_ms": 600, "lines": [
+          {"text": "Bugün şey [[slnc {pause}]] markete gittim ve [[slnc {pause}]] süt almayı unuttum."},
+          {"text": "Aslında ben [[slnc {pause}]] yarın için bir plan yapıyordum ama [[slnc {pause}]] emin değilim."},
+          {"text": "Şimdi bak [[slnc {pause}]] şöyle bir fikrim var, [[slnc {pause}]] belki saçma gelecek."}
+        ]},
+        {"id": "tr-midpause-1000", "kind": "midpause", "pause_ms": 1000, "quick": true, "lines": [
+          {"text": "Bugün şey [[slnc {pause}]] markete gittim ve [[slnc {pause}]] süt almayı unuttum."},
+          {"text": "Aslında ben [[slnc {pause}]] yarın için bir plan yapıyordum ama [[slnc {pause}]] emin değilim."},
+          {"text": "Şimdi bak [[slnc {pause}]] şöyle bir fikrim var, [[slnc {pause}]] belki saçma gelecek."}
+        ]},
+        {"id": "tr-barge-in", "kind": "barge_in", "quick": true, "prompt": "Bana İstanbul'un tarihini uzun uzun anlatır mısın?", "lines": [
+          {"text": "Dur dur, bir saniye, aslında Ankara'yı soracaktım."}
+        ]},
+        {"id": "tr-yield-evet", "kind": "yield", "quick": true, "prompt": "Bana İstanbul'un tarihini uzun uzun anlatır mısın?", "lines": [
+          {"text": "Evet."}
+        ]},
+        {"id": "tr-yield-hihi", "kind": "yield", "prompt": "Bana İstanbul'un tarihini uzun uzun anlatır mısın?", "lines": [
+          {"text": "Hı hı."}
+        ]},
+        {"id": "tr-side-talk", "kind": "side_talk", "quick": true, "lines": [
+          {"text": "Dot, bana kısa bir fıkra anlatır mısın?", "expect": "speak"},
+          {"text": "Oğlum, ayakkabılarını giy, okula geç kalıyoruz.", "expect": "quiet"},
+          {"text": "Emir, gel bak, sen de makarna ister misin?", "expect": "quiet"},
+          {"text": "Bana yarın için kısa bir yapılacaklar listesi önerir misin?", "expect": "speak"}
+        ]},
+        {"id": "tr-work", "kind": "work", "quick": true, "prompt": "Dot, yarın Ankara'da hava nasıl olacak, bakar mısın?"}
+      ]
+    },
+    {
+      "code": "en",
+      "copy": "voice_en",
+      "say_voice": "Samantha",
+      "work": {
+        "seconds": 8,
+        "status": ["Connecting to the weather service", "Reading tomorrow's forecast for Berlin"],
+        "result": "Tomorrow in Berlin: partly cloudy, a high of minus four degrees, light snow in the afternoon."
+      },
+      "scenes": [
+        {"id": "en-noise-cough", "kind": "noise", "noise": "cough", "prompt": "Can you tell me the history of London in some detail?"},
+        {"id": "en-noise-sneeze", "kind": "noise", "noise": "sneeze", "prompt": "Can you tell me the history of London in some detail?"},
+        {"id": "en-noise-click", "kind": "noise", "noise": "click", "prompt": "Can you tell me the history of London in some detail?"},
+        {"id": "en-noise-keyboard", "kind": "noise", "noise": "keyboard", "prompt": "Can you tell me the history of London in some detail?"},
+        {"id": "en-noise-knock", "kind": "noise", "noise": "knock", "prompt": "Can you tell me the history of London in some detail?"},
+        {"id": "en-midpause-600", "kind": "midpause", "pause_ms": 600, "lines": [
+          {"text": "So today I [[slnc {pause}]] went to the store and [[slnc {pause}]] forgot to buy milk."},
+          {"text": "Actually I was [[slnc {pause}]] making a plan for tomorrow but [[slnc {pause}]] I'm not sure."},
+          {"text": "Look, I have [[slnc {pause}]] this idea, and [[slnc {pause}]] it may sound silly."}
+        ]},
+        {"id": "en-midpause-1000", "kind": "midpause", "pause_ms": 1000, "lines": [
+          {"text": "So today I [[slnc {pause}]] went to the store and [[slnc {pause}]] forgot to buy milk."},
+          {"text": "Actually I was [[slnc {pause}]] making a plan for tomorrow but [[slnc {pause}]] I'm not sure."},
+          {"text": "Look, I have [[slnc {pause}]] this idea, and [[slnc {pause}]] it may sound silly."}
+        ]},
+        {"id": "en-barge-in", "kind": "barge_in", "prompt": "Can you tell me the history of London in some detail?", "lines": [
+          {"text": "Wait, wait, hold on, I actually meant Paris."}
+        ]},
+        {"id": "en-yield-yeah", "kind": "yield", "prompt": "Can you tell me the history of London in some detail?", "lines": [
+          {"text": "Yeah."}
+        ]},
+        {"id": "en-yield-mmhmm", "kind": "yield", "prompt": "Can you tell me the history of London in some detail?", "lines": [
+          {"text": "Mm hmm."}
+        ]},
+        {"id": "en-side-talk", "kind": "side_talk", "lines": [
+          {"text": "Can you tell me a short joke?", "expect": "speak"},
+          {"text": "Sam, put your shoes on, we're late for school.", "expect": "quiet"},
+          {"text": "Emma, come here, do you want some pasta too?", "expect": "quiet"},
+          {"text": "Could you suggest a short to-do list for tomorrow?", "expect": "speak"}
+        ]},
+        {"id": "en-work", "kind": "work", "prompt": "What will the weather be like in Berlin tomorrow? Can you look it up?"}
+      ]
+    }
+  ]
+}

@@ -62,4 +62,9 @@ COPY = LiveCopy(
         "(calendar, mail, files, search, current facts), say briefly and naturally that you cannot "
         "do it right now. Never say you are looking it up and never make a result up."
     ),
+    demo_status=("Searching the sources", "Comparing what it found"),
+    demo_result=(
+        "This is a demo: no real lookup was done. Tell the user briefly that this is a made-up "
+        "result, and that with a real tool connected its answer would come here."
+    ),
 )

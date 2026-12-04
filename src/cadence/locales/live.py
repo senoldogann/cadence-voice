@@ -55,6 +55,10 @@ class LiveCopy:
     # Added to the persona when the host gives no ``work``: the tool is not declared then, so the
     # model must not promise to look things up.
     no_work: str = ""
+    # The demo's fake lookup (``cadence-voice --gemini --demo-work``): the progress lines it says
+    # on the way and the made-up result it hands back. Empty: the copy has no demo.
+    demo_status: tuple[str, ...] = ()
+    demo_result: str = ""
 
     def __post_init__(self) -> None:
         for field, placeholder in (

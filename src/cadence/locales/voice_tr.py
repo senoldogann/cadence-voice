@@ -117,4 +117,9 @@ COPY = LiveCopy(
         'bir iş istenirse bunu şu an yapamadığını kısaca ve doğal söyle. "Bakıyorum", '
         '"kontrol ediyorum" deme, sonuç uydurma; sohbete devam et.'
     ),
+    demo_status=("Kaynakları tarıyor", "Bulduklarını karşılaştırıyor"),
+    demo_result=(
+        "Bu bir demo: gerçek bir arama yapılmadı. Kullanıcıya bunun sahte bir sonuç olduğunu, "
+        "gerçek bir araç bağlandığında burada onun cevabının geleceğini kısaca söyle."
+    ),
 )

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+A benchmark for "feels human", and a demo in one command.
+
+- `cadence-bench` (`make bench`, `make bench-quick`): fixed scenes (`src/cadence/bench/scenes_v1.json`, Turkish and English) replayed through a live Gemini Live session with Cadence on and with the same model bare; false cut-ins on ESC-50 noises, cut-ins at 0.6 / 1.0 s pauses, barge-in duck, resume after "evet", side talk, dead air during an 8 s tool, reply first audio and listening sound, each p50/p95 or k of n and marked measured or simulated. Writes `bench/results/<date>-<model>.json` and a Markdown scorecard with the sessions and minutes used. `tools/bench_video.py` makes the 60 s off/on video from its recordings.
+- One-command demo: `uvx --from "cadence-voice[voice] @ git+https://github.com/senoldogann/cadence-voice" cadence-voice --gemini --open` asks for `GEMINI_API_KEY` when it is missing instead of failing; `--demo-work` adds a fake 6 s lookup (`LiveCopy.demo_status`, `demo_result`) to hear the progress lines and the hand-back.
+- `local/probe_midpause.py` and `local/probe_yield_live.py` now run the matching bench scenes; `local/bench_loop_e2e.render` uses the bench's cached lines.
+
 One way in for other projects (docs/INTEGRATION.md).
 
 - `cadence.VoiceAgent(copy, work=...)`: the Gemini Live voice with all of Cadence's turn-taking as one class, with `run()`, `mount(app, prefix)`, `app()`, `load()` and `conversation()`. A work handler is `async (request) -> str`, or `(request, on_status)` to report progress. `authorize(request)` for the host's own check.

@@ -69,18 +69,28 @@ def build_brain(name: str, front: str, model: str | None) -> Brain:
     return RoutedBrain(build_front(front, model), DotBrain())
 
 
-def run_gemini(port: int, voice: str | None, open_page: bool, to_dot: bool) -> None:
-    """The same page, bridged to Gemini Live; with ``to_dot`` real work goes to a Dot daemon."""
+def run_gemini(
+    port: int, voice: str | None, open_page: bool, to_dot: bool, demo: bool = False
+) -> None:
+    """The same page, bridged to Gemini Live: talk only; with ``to_dot`` real work goes to a Dot
+    daemon, with ``demo`` to a fake 6 s lookup. A missing key is asked for on the terminal."""
     from dotenv import load_dotenv
 
     from ..locales import voice_tr
     from ..voice import VoiceAgent
+    from .demo import demo_work
+    from .gemini_live import WorkHandler
+    from .keys import ensure_gemini_key
 
     load_dotenv(".env")
+    ensure_gemini_key()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     dot = DotBrain() if to_dot else None
     # when the user hangs up mid-task, cancelling work closes the run on Dot's side too
-    app = VoiceAgent(voice_tr.COPY, work=dot.work if dot else None, voice=voice).app()
+    work: WorkHandler | None = dot.work if dot else None
+    if demo and work is None:
+        work = demo_work(voice_tr.COPY)
+    app = VoiceAgent(voice_tr.COPY, work=work, voice=voice).app()
     url = f"http://127.0.0.1:{port}"
 
     async def announce(_: web.Application) -> None:
@@ -142,9 +152,20 @@ def main() -> None:
     parser.add_argument(
         "--gemini-voice", default=None, help="a Gemini preset voice (Kore, Charon, ...)"
     )
+    parser.add_argument(
+        "--demo-work",
+        action="store_true",
+        help="with --gemini: a fake 6 s lookup tool, to hear the progress lines and the hand-back",
+    )
     args = parser.parse_args()
     if args.gemini:
-        run_gemini(args.port, args.gemini_voice, args.open, to_dot=args.brain != "front")
+        run_gemini(
+            args.port,
+            args.gemini_voice,
+            args.open,
+            to_dot=args.brain != "front",
+            demo=args.demo_work,
+        )
         return
     if args.cloud:
         args.front, args.tts = "livekit", "cartesia"

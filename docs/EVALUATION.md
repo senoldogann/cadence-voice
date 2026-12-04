@@ -47,6 +47,30 @@ prints what the *current* policy would have done with that conversation. To keep
 
 `make latency` prints p50, p95, the share of replies over budget, how many replies followed a filler, and the median of each part, so a slow call points at the stage that caused it. After a filler `e2e_ms` measures when the *answer* began; the user heard the filler earlier. The exit code is 1 when p95 exceeds the budget, which makes it usable as a deploy gate.
 
+## 4. cadence-bench: live scenes, Cadence on and off
+
+`cadence-bench` (`src/cadence/bench`, `make bench`, `make bench-quick`) asks the question the three levels above cannot: with a real model, does it *feel* like a person? It plays fixed scenes into two local voice servers through the real page protocol, one session at a time:
+
+- **Cadence on**: `VoiceAgent` as a project runs it (speech gate, Smart Turn, listening sounds, soft hand-over and resume, progress lines, the copy's persona).
+- **Cadence off**: the same model through a bare bridge (`cadence.bench.baseline.BareGeminiLive`): Google's own turn detection with its defaults, every microphone frame sent (no speech gate), no listening sounds, no `resume`, no system instruction, the same tool answered once with no progress lines.
+
+A virtual page (`cadence.bench.page.FakePage`) is the user and the browser: it streams a line in real time, 20 ms per frame, plays the agent's audio at real speed, pauses on the gate and resumes or drops it as `cadence-voice.js` does, and sends the same playback reports. User lines are macOS voices (`say`, cached in `~/.cache/cadence/bench`); noises are ESC-50 clips, downloaded on the first run from a pinned commit and checked against the manifest's sha256 (CC BY-NC: never bundled). No room and no echo: this measures the pipeline and the decisions, not a microphone.
+
+Scenes live in `src/cadence/bench/scenes_v1.json`, Turkish first and the same scenes in English. Changing a scene means a new manifest and a new `bench_version`; scores of different versions are not compared. Each scene runs 3 times per arm (`--quick`: the six Turkish scenes marked quick, once). The arms take turns on each repetition, so a slow minute on the network hits both.
+
+| Metric | Scene | How it is taken | Kind |
+|---|---|---|---|
+| False cut-in on noises | a long answer; 2.5 s in, a cough, sneeze, click, keyboard or knock | the server sent `stop` within 3 s | measured |
+| Mid-pause cut-in (0.6 / 1.0 s) | a sentence with two pauses of that length | agent audio arrived before the sentence's last frame went out | measured |
+| Barge-in duck | a long answer, then "Dur dur, bir saniye..." | its first frame to the page going quiet (paused on `gate`, or `stop`), at the WebSocket: the sound card's own delay is not in it | measured |
+| Yield resume | a long answer, then "Evet." / "Hı hı." | no `stop` within 3 s and the voice plays on | measured |
+| Side talk answered / agent lines unanswered | two lines for the agent, two for a child in the room | agent audio within 6 s of the line's end | measured |
+| Dead air during work | a request that calls the canned 8 s tool (two status lines on the way) | longest stretch with nothing playing, from the tool call to the first sound after its result; the page's own think murmur is not simulated, so Cadence's figure is an upper bound | measured |
+| Reply first audio | every line said to an idle agent (not task requests) | the line's last frame to the first agent audio at the WebSocket | measured |
+| Listening sound | the same turns | the line's last frame to the first sound on the page; the page's listening-sound timing rule (240 ms of quiet after at least 0.7 s of speech, nothing playing) is replayed without its chance roll and word rules, so a sound plays whenever one is due | simulated |
+
+Times are reported as p50 / p95 (nearest rank) with n, events as k of n. A scene run that fails on the network is tried once more; one that still fails, or where the agent never started the long answer, is left out of n and counted. The scorecard says the date, model id, machine, how many sessions and minutes of Gemini Live it used. Recordings (left: the microphone, right: what the page played) and their event marks go to `bench/recordings/`; `tools/bench_video.py` cuts the 60-second off/on comparison video from them, so the video shows the same events the numbers count.
+
 ## Live tuning protocol (first thing to do with keys)
 
 Run each case at least five times, with headphones, and rate "does this feel human?" from 1 to 5. Note the latency row for each.

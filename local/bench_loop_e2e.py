@@ -22,14 +22,12 @@ import asyncio
 import json
 import os
 import statistics
-import subprocess
-import tempfile
 import time
-import wave
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import aiohttp
+
+from cadence.bench.audio import speech
 
 FRAME = 320  # 20 ms at 16 kHz
 CLIP_BYTES = 9000  # bigger than any streamed piece of speech
@@ -47,19 +45,8 @@ BARGE_IN = "Dur dur, bir saniye, şunu sormam gerekiyor."
 
 
 def render(voice: str, text: str) -> bytes:
-    """16 kHz mono s16le of ``text`` with silence trimmed from both ends."""
-    with tempfile.TemporaryDirectory() as folder:
-        aiff, wav = Path(folder) / "s.aiff", Path(folder) / "s.wav"
-        subprocess.run(["say", "-v", voice, "-o", str(aiff), text], check=True)
-        subprocess.run(
-            ["afconvert", "-f", "WAVE", "-d", "LEI16@16000", "-c", "1", str(aiff), str(wav)],
-            check=True,
-        )
-        with wave.open(str(wav)) as handle:
-            pcm = handle.readframes(handle.getnframes())
-    samples = memoryview(pcm).cast("h")
-    loud = [i for i, v in enumerate(samples) if abs(v) > 1500]
-    return pcm[loud[0] * 2 : (loud[-1] + 1) * 2]
+    """16 kHz mono s16le of ``text``, trimmed and levelled (cadence-bench's lines, cached)."""
+    return speech(text, voice)
 
 
 @dataclass

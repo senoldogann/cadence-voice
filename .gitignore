@@ -11,6 +11,7 @@ dist/
 # runtime output
 metrics/
 recordings/
+bench/recordings/
 /models/
 
 # compiled helper, build from cadence_stt.swift

@@ -4,6 +4,16 @@
 
 It ships with **Turkish** as the flagship language and **English**, and a language is one small file ([docs/ADDING_A_LANGUAGE.md](docs/ADDING_A_LANGUAGE.md)).
 
+## Try it in 2 minutes
+
+You need [uv](https://docs.astral.sh/uv/), a microphone, and a free Gemini API key ([aistudio.google.com/apikey](https://aistudio.google.com/apikey); a project without billing is enough).
+
+```bash
+uvx --from "cadence-voice[voice] @ git+https://github.com/senoldogann/cadence-voice" cadence-voice --gemini --open
+```
+
+It installs straight from GitHub (no PyPI release), asks for the key when `GEMINI_API_KEY` is not set (hidden, kept only in that process), and opens the voice page on <http://127.0.0.1:8780>. It talks only. Add `--demo-work` for a fake 6-second lookup tool, to hear the short progress line instead of silence and the hand-back of the result. The assistant is Dot, the Turkish persona; speak Turkish to it for the full effect. The microphone audio goes to Google, and on the free tier Google may use it to improve its products.
+
 There are two ways in:
 
 | | **Live path** (recommended) | **LiveKit worker** |
@@ -139,6 +149,33 @@ make latency                       # summarize metrics/latency.jsonl (exit 1 if 
 ```
 
 Scenarios live in `scenarios/*.json` and are generated from `tools/generate_scenarios.py`. The full method, including the protocol for tuning on live calls, is in [docs/EVALUATION.md](docs/EVALUATION.md).
+
+## Benchmark: does it feel human?
+
+`cadence-bench` replays fixed situations through a real Gemini Live session, once with Cadence and once with the same model bare (Google's own turn detection, no speech gate, no listening sounds, no system instruction), and prints a scorecard. A virtual microphone plays the user: lines spoken by macOS voices (`say`: Yelda in Turkish, Samantha in English) and ESC-50 noises (downloaded on the first run and checked by sha256, never bundled; CC BY-NC). The scenes are fixed in a versioned manifest (`src/cadence/bench/scenes_v1.json`).
+
+```bash
+make bench-quick     # ~4 min: the Turkish quick scenes, once each, Cadence off and on
+make bench           # every scene, Turkish and English, 3 repetitions (~40 min of sessions)
+uv run cadence-bench --only tr-barge-in --reps 5
+python3 tools/bench_video.py bench/recordings/<date>-<model>-quick   # the 60 s off/on video (ffmpeg)
+```
+
+It needs macOS, a network and `GEMINI_API_KEY` (asked for when missing), and runs one session at a time. Results go to `bench/results/<date>-<model>[-quick].json` and `.md`; recordings (the microphone and what the page played, side by side) to `bench/recordings/` (not committed). How each number is taken is in [docs/EVALUATION.md](docs/EVALUATION.md#4-cadence-bench-live-scenes-cadence-on-and-off).
+
+The quick run of 2026-12-04 (`gemini-4-live`, Apple M4, 12 sessions, 4.3 minutes; [bench/results/2026-12-04-gemini-4-live-quick.md](bench/results/2026-12-04-gemini-4-live-quick.md)). One repetition per scene, so a count is one event and the times are a handful of turns: a smoke test of the harness, not yet a result.
+
+| Metric | Cadence off | Cadence on | How |
+|---|---|---|---|
+| False cut-in on noises (a cough under the voice) | 0/1 | 0/1 | measured |
+| Cut in at a 1.0 s mid-sentence pause | 0/1 | 0/1 | measured |
+| Barge-in: first word to the voice ducking | 231 ms | 181 ms | measured at the WebSocket |
+| Goes on after a short "evet" (higher is better) | 0/1 | 1/1 | measured |
+| Side talk answered | 0/2 | 0/2 | measured |
+| Lines for the agent left unanswered | 0/2 | 0/2 | measured |
+| Longest silence during an 8 s tool | 8600 ms | 3640 ms | measured (server audio) |
+| User stops -> reply first audio, p50 / p95 | 1109 / 1308 ms (n=6) | 967 / 1426 ms (n=6) | measured |
+| User stops -> first sound, p50 / p95 | 1119 / 1320 ms (n=6) | 240 / 1441 ms (n=6) | simulated (page rule) |
 
 ## What is verified
 

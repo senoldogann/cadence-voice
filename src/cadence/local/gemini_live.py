@@ -246,16 +246,8 @@ class GeminiLiveConversation:
             raise RuntimeError(
                 f"Gemini Live refused the connection (HTTP {error.status})"
             ) from None
-        setup = setup_message(
-            self._model,
-            self._voice,
-            with_work=self._work is not None,
-            resume=self._resume,
-            own_turns=self._own_turns,
-            copy=self._copy,
-        )
         try:
-            await self._ws.send_str(json.dumps(setup))
+            await self._ws.send_str(json.dumps(self._setup()))
             reply = await self._ws.receive(timeout=15)
             if "setupComplete" not in str(reply.data):
                 raise RuntimeError("Gemini Live refused the setup")
@@ -264,6 +256,17 @@ class GeminiLiveConversation:
             raise
         self._session += 1
         self._reader = asyncio.create_task(self._read(), name="gemini-live-read")
+
+    def _setup(self) -> dict[str, Any]:
+        """The first message of each session (a benchmark's bare baseline overrides it)."""
+        return setup_message(
+            self._model,
+            self._voice,
+            with_work=self._work is not None,
+            resume=self._resume,
+            own_turns=self._own_turns,
+            copy=self._copy,
+        )
 
     async def _read(self) -> None:
         ws = self._ws

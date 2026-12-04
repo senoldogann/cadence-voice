@@ -1,6 +1,6 @@
 # Human-feel benchmark and one-command demo: design
 
-Date: 2026-12-04. Status: draft, waiting for the author's approval.
+Date: 2026-12-04. Status: approved by the author, being built.
 
 ## Intent
 
@@ -88,10 +88,9 @@ framework publishes a number for "feels human". Two things change that:
 - Live replay is the benchmark; offline scenarios stay as the CI gate.
 - The demo installs from GitHub, not PyPI (earlier rule: no package publishing without the author).
 
-## Open for the author
-
-- Publishing to PyPI later (`uvx cadence-voice` without the GitHub URL): yes or no.
-- The video's human voice: the author's own recording, or macOS voices only.
+- Build it as written (2026-12-04).
+- No PyPI for now: installing from GitHub is enough (2026-12-04).
+- The video and the scripted lines use macOS voices only, no human recording (2026-12-04).
 
 ## Left to the builder
 

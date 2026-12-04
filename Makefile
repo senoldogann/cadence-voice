@@ -1,4 +1,4 @@
-.PHONY: install check test lint format typecheck eval scenarios dev web latency doctor local-up local-down voice voice-cartesia voice-best voice-best-male voice-gemini docker
+.PHONY: install check test lint format typecheck eval scenarios dev web latency doctor local-up local-down voice voice-cartesia voice-best voice-best-male voice-gemini docker bench bench-quick
 
 install:  ## create the virtualenv and install everything
 	uv sync
@@ -61,6 +61,12 @@ voice-cartesia:  ## the same, with the Cartesia voice (cloud, uses the LiveKit k
 
 voice:  ## talk by voice, all on this Mac (macOS: Apple speech recognition; first run downloads gemma3 4B, 3.4 GB)
 	uv run --extra local python -m cadence.local --open
+
+bench:  ## cadence-bench: every scene, tr + en, 3 repetitions, Cadence off and on (GEMINI_API_KEY; ~40 min of free-tier sessions)
+	nice -n 19 uv run cadence-bench
+
+bench-quick:  ## the quick subset (~3 min): Turkish, one repetition per scene
+	nice -n 19 uv run cadence-bench --quick
 
 docker:
 	docker build -t cadence-voice .
