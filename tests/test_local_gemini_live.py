@@ -7,6 +7,7 @@ import base64
 import dataclasses
 import itertools
 import json
+import selectors
 from typing import Any
 
 import pytest
@@ -264,25 +265,124 @@ async def test_no_progress_line_while_dot_is_audible(monkeypatch: pytest.MonkeyP
     assert [r["response"].get("result") for r in tool_responses(ws)] == ["tamam"]
 
 
-async def test_lines_with_no_news_rotate_and_wait_longer(monkeypatch: pytest.MonkeyPatch) -> None:
-    fast_work_lines(monkeypatch, waiting_s=0.1)
+class _Jump(selectors.DefaultSelector):  # type: ignore[misc,valid-type]
+    """Waits no time: the loop's clock jumps to the next timer instead."""
 
-    async def ask_dot(_: str, on_status: Any = None) -> str:
-        await asyncio.sleep(0.5)  # no status of its own
-        return "tamam"
+    def __init__(self, loop: VirtualClockLoop) -> None:
+        super().__init__()
+        self._loop = loop
 
-    page = Page()
+    def select(self, timeout: float | None = None) -> Any:
+        if timeout is None:
+            raise RuntimeError("the loop would wait forever")
+        self._loop.now += max(timeout, 0.0)
+        return super().select(0)
+
+
+class VirtualClockLoop(asyncio.SelectorEventLoop):
+    """An event loop on a fake clock: a 60 s task runs in milliseconds with the bridge's real
+    timings (WORK_QUIET_S, WORK_WAITING_S, ...), nothing scaled down."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        super().__init__(selector=_Jump(self))
+
+    def time(self) -> float:
+        return self.now
+
+
+class TimedWs(FakeWs):
+    def __init__(self) -> None:
+        super().__init__()
+        self.at: list[float] = []
+
+    async def send_str(self, text: str) -> None:
+        self.at.append(asyncio.get_running_loop().time())
+        await super().send_str(text)
+
+
+async def model_speaks_each_line(conversation: GeminiLiveConversation, ws: TimedWs) -> None:
+    """Gemini as heard: each progress line spoken 0.5 s after it came, for 2 s."""
+    spoken = 0
+    while True:
+        await asyncio.sleep(0.05)
+        lines = [r for r in tool_responses(ws) if r.get("willContinue")]
+        if len(lines) > spoken:
+            spoken = len(lines)
+            await asyncio.sleep(0.5)
+            conversation._speaking = True
+            await asyncio.sleep(2.0)
+            conversation._speaking = False
+
+
+def long_task(
+    *, model_speaks: bool, user_talks_until: float = 0.0, seconds: float = 60.0
+) -> tuple[list[str], list[float]]:
+    """A ``seconds`` long Dot task with no status of its own, on the real timings: the progress
+    lines sent (their text) and when (seconds after the call)."""
     copy = dataclasses.replace(voice_tr.COPY, work_waiting=("bir", "iki", "üç"))
-    conversation = GeminiLiveConversation(page.send_bytes, page.send_text, work=ask_dot, copy=copy)
-    ws = FakeWs()
-    conversation._ws = ws
-    await conversation._handle({"toolCall": {"functionCalls": [{"id": "c8", "args": {}}]}})
-    await asyncio.gather(*conversation._tasks)
-    lines = [r["response"].get("status") for r in tool_responses(ws)][:-1]
-    assert lines[0] == copy.work_started.format(request="")
-    assert 2 <= len(lines) - 1 <= 5  # one each 100 ms of quiet after the first line at 50 ms
-    assert lines[1:] == ["bir", "iki", "üç", "bir", "iki"][: len(lines) - 1]
-    assert all(a != b for a, b in itertools.pairwise(lines))
+
+    async def scenario() -> tuple[list[str], list[float]]:
+        async def ask_dot(_: str, on_status: Any = None) -> str:
+            await asyncio.sleep(seconds)
+            return "tamam"
+
+        page = Page()
+        conversation = GeminiLiveConversation(
+            page.send_bytes, page.send_text, work=ask_dot, copy=copy
+        )
+        ws = TimedWs()
+        conversation._ws = ws
+        helpers = []
+        if model_speaks:
+            helpers.append(asyncio.create_task(model_speaks_each_line(conversation, ws)))
+        if user_talks_until:
+            conversation._turn_open = True  # the user's turn is open: they are talking
+
+            async def user_stops() -> None:
+                await asyncio.sleep(user_talks_until)
+                conversation._turn_open = False
+
+            helpers.append(asyncio.create_task(user_stops()))
+        await conversation._handle({"toolCall": {"functionCalls": [{"id": "c8", "args": {}}]}})
+        await asyncio.gather(*conversation._tasks)
+        for helper in helpers:
+            helper.cancel()
+        responses = tool_responses(ws)
+        assert responses[-1]["response"]["result"] == "tamam"
+        assert ws.at[-1] == pytest.approx(seconds, abs=0.2)
+        lines = [r["response"]["status"] for r in responses if r.get("willContinue")]
+        return lines, ws.at[: len(lines)]
+
+    loop = VirtualClockLoop()
+    try:
+        return loop.run_until_complete(scenario())
+    finally:
+        loop.close()
+
+
+def test_a_long_task_the_model_never_voices_gets_a_line_and_one_retry() -> None:
+    lines, at = long_task(model_speaks=False)
+    # the first line after 0.6 s of quiet, one retry 2.5 s later, then nothing for 56 s
+    assert len(lines) == 2
+    assert at == pytest.approx([0.6, 3.1], abs=0.15)
+
+
+def test_a_long_task_backs_off_its_waiting_lines_and_stops_at_the_cap() -> None:
+    lines, at = long_task(model_speaks=True)
+    assert len(lines) == gemini_live.WORK_LINES_MAX == 4
+    assert lines[0] == voice_tr.COPY.work_started.format(request="")
+    assert lines[1:] == ["bir", "iki", "üç"]  # rotating, never the same twice in a row
+    # each spoken in 2 s from 0.5 s after it came; the waits after it: 2.5, then 5, then 10 s
+    spoken_end = [t + 2.5 for t in at]
+    waits = [b - a for a, b in itertools.pairwise(spoken_end)]
+    assert [w - 2.5 for w in waits] == pytest.approx([2.5, 5.0, 10.0], abs=0.3)
+
+
+def test_no_progress_line_while_the_user_talks() -> None:
+    lines, at = long_task(model_speaks=False, user_talks_until=20.0)
+    assert at[0] == pytest.approx(20.6, abs=0.15)  # their talk is no silence to fill
+    assert len(lines) == 2
 
 
 async def test_the_page_hears_the_task_ended_even_when_dot_fails() -> None:
@@ -474,3 +574,64 @@ async def test_an_answer_to_a_line_calling_someone_else_is_dropped(bare: bool) -
     page.audio = 0
     await conversation._handle({"serverContent": {"modelTurn": {"parts": [audio()]}}})
     assert page.audio > 0  # the next line, for Dot, is answered
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Abi, yarın hava nasıl olacak?",
+        "Canım, bana bir fıkra anlat.",
+        "Kızım, takvimime bakar mısın?",
+        "Abla bugün dolar ne kadar?",
+    ],
+)
+async def test_a_request_that_opens_with_a_call_word_is_answered(line: str) -> None:
+    conversation, page, _ = bridge()
+    await conversation._handle({"serverContent": {"inputTranscription": {"text": line}}})
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [audio()]}}})
+    assert page.audio > 0
+
+
+async def test_a_clear_call_to_someone_else_is_still_dropped() -> None:
+    conversation, page, _ = bridge()
+    words = {"inputTranscription": {"text": "Oğlum, dişlerini fırçala."}}
+    await conversation._handle({"serverContent": words})
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [audio()]}}})
+    assert page.audio == 0
+
+
+@pytest.mark.parametrize("call_first", [True, False])
+async def test_a_line_that_asked_dot_for_work_is_never_dropped(call_first: bool) -> None:
+    release = asyncio.Event()
+
+    async def ask_dot(_: str, on_status: Any = None) -> str:
+        await release.wait()
+        return "iki toplantı"
+
+    conversation, page, _ = bridge(ask_dot)
+    words = {"inputTranscription": {"text": "Kızım, takvimimi oku."}}  # would be dropped
+    call = {"toolCall": {"functionCalls": [{"id": "t1", "args": {"request": "takvim"}}]}}
+    await conversation._handle({"serverContent": words})
+    if call_first:
+        await conversation._handle(call)
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [audio()]}}})
+    if not call_first:  # the first words were dropped before the call came: the rest is heard
+        assert page.audio == 0
+        await conversation._handle(call)
+        await conversation._handle({"serverContent": {"modelTurn": {"parts": [audio()]}}})
+    assert page.audio > 0
+    release.set()
+    await asyncio.gather(*conversation._tasks)
+
+
+async def test_a_dropped_answer_that_never_ends_lets_the_next_one_through(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conversation, page, _ = bridge()
+    words = {"inputTranscription": {"text": "Oğlum, dişlerini fırçala."}}
+    await conversation._handle({"serverContent": words})
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [audio()]}}})
+    assert page.audio == 0
+    monkeypatch.setattr(gemini_live, "DROP_MAX_S", 0.0)  # Google never closed it
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [audio()]}}})
+    assert page.audio > 0

@@ -29,22 +29,46 @@ class Listening:
     calls_other: str
     question_words: tuple[str, ...]  # one of these among the last four words: a question
     question_suffix: str  # a whole last word that marks a question (Turkish "mi", "mısın")
+    # The server's stricter rule (Python ``re`` syntax plus ``\\p{L}``): a line that opens with
+    # one of these, asks no question and never names the assistant is surely for another person,
+    # and the bridge drops the model's answer to it. Only words that call someone unmistakably
+    # ("oğlum", "anne"); words people also say to an assistant ("abi", "canım") stay out, and
+    # the model decides on them. Empty: the server drops nothing.
+    addresses_other: str = ""
 
     def as_message(self) -> dict[str, Any]:
         return asdict(self)
 
     def calls_someone_else(self, text: str) -> bool:
-        """The line opens by calling someone else (``calls_other``) and never names the
-        assistant: it is not for the assistant. The page's own rule, read on the server."""
-        if not self.calls_other:
+        """The line is surely for someone else (``addresses_other``, no question, the assistant
+        not named). Stricter than the page's ``calls_other``, which only holds back a "hı hı"."""
+        if not self.addresses_other:
             return False
+        line = self._lower(text)
+        if any(name in re.findall(r"\w+", line) for name in self.names):
+            return False
+        if _python_pattern(self.addresses_other).search(line) is None:
+            return False
+        return not self.asks(line)
+
+    def asks(self, text: str) -> bool:
+        """The line ends as a question: the page's ``isQuestion`` (a "?", a question word or a
+        question suffix among the last four words)."""
+        words = self._lower(text).split()[-4:]
+        if any("?" in word for word in words):
+            return True
+        suffix = _python_pattern(self.question_suffix) if self.question_suffix else None
+        for word in words:
+            bare = re.sub(r"[^\w']|[\d_]", "", word)
+            if bare in self.question_words or (suffix is not None and suffix.search(bare)):
+                return True
+        return False
+
+    def _lower(self, text: str) -> str:
         line = text.strip()
         if self.locale.startswith("tr"):  # Turkish dotted and dotless i
             line = line.replace("I", "ı").replace("İ", "i")
-        line = re.sub(r"^\W+", "", line.lower())
-        if any(name in re.findall(r"\w+", line) for name in self.names):
-            return False
-        return _python_pattern(self.calls_other).search(line) is not None
+        return re.sub(r"^\W+", "", line.lower())
 
 
 @functools.lru_cache(maxsize=8)
@@ -81,6 +105,12 @@ class LiveCopy:
     # model says one in its own words. They rotate, so the same one never comes twice in a row
     # (two at least, or none: then the model only speaks the host's own status lines).
     work_waiting: tuple[str, ...] = ()
+    # The tool result (silent) for a call the model made while the user was still talking, on
+    # half a sentence: no work starts; the model may call again for the whole request.
+    work_too_soon: str = (
+        "Not started: the user had not finished speaking. Listen to the whole request and call "
+        "again if it still needs the tool."
+    )
     # The demo's fake lookup (``cadence-voice --gemini --demo-work``): the progress lines it says
     # on the way and the made-up result it hands back. Empty: the copy has no demo.
     demo_status: tuple[str, ...] = ()

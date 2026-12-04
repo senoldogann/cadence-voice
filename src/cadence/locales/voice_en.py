@@ -64,7 +64,6 @@ COPY = LiveCopy(
     ),
     work_waiting=(
         "Still running, no new step yet. Say briefly, in your own words, that you are waiting.",
-        "The task is still running. Say in one short, new sentence that it is nearly there.",
         "No result yet. Say naturally that it takes a moment more; do not repeat yourself.",
         "Still working. Give one short, fresh line so the user knows it goes on.",
     ),

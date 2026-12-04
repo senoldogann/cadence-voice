@@ -116,7 +116,7 @@ For a transport of your own (not aiohttp), `await agent.load()` once (Smart Turn
 
 ## Listening sounds per language
 
-The client holds no language. The words it weighs before a "hı hı" or a "hmm" (question words, the assistant's name, a call to someone else in the room) are `LiveCopy.listening`, sent to the page when a session starts. `voice_tr.LISTENING` is tuned on Turkish; `voice_en.LISTENING` only knows English question words, so give it your assistant's name: `dataclasses.replace(copy, listening=dataclasses.replace(voice_en.LISTENING, names=("aria",)))`. The recorded sounds themselves are the Turkish clips in `static/acks/` ("hmm" works in any language, "hı hı" mostly does); English clips are not made yet.
+The client holds no language. The words it weighs before a "hı hı" or a "hmm" (question words, the assistant's name, a call to someone else in the room) are `LiveCopy.listening`, sent to the page when a session starts. `Listening.addresses_other` is the server's stricter rule: a line opening with one of its words (Turkish: "oğlum", "kızım", "anne", "baba", ...), asking no question and never naming the assistant is surely for someone else, and its answer is dropped unless the model asked for work on it; empty (the English default) drops nothing. `voice_tr.LISTENING` is tuned on Turkish; `voice_en.LISTENING` only knows English question words, so give it your assistant's name: `dataclasses.replace(copy, listening=dataclasses.replace(voice_en.LISTENING, names=("aria",)))`. The recorded sounds themselves are the Turkish clips in `static/acks/` ("hmm" works in any language, "hı hı" mostly does); English clips are not made yet.
 
 ## Verified
 

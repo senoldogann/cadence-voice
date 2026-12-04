@@ -93,6 +93,10 @@ LISTENING = Listening(
         "^(oğlum|kızım|anne|anneciğim|baba|babacığım|abi|abla)(?!\\p{L})"
         "|^(yavrum|canım|hayatım|aşkım)\\s*([,!.?]|$)"
     ),
+    # The server's drop: kinship words for a child or a parent only. "Abi", "abla" and the
+    # endearments are said to an assistant too ("Abi, yarın hava nasıl?"), and a question
+    # ("Kızım, takvimime bakar mısın?") is left to the model (Listening.calls_someone_else).
+    addresses_other=("^(oğlum|kızım|anne|anneciğim|baba|babacığım|yavrum|evladım)(?!\\p{L})"),
     question_words=tuple(
         "ne neden niye niçin nasıl kim kime kimi nerede nereye nereden hangi hangisi kaç neler "
         "neyi neye nedir neydi nasıldı nasılsın kimdi neredeydi nerdesin yorumun fikrin".split()
@@ -123,9 +127,12 @@ COPY = LiveCopy(
     ),
     work_waiting=(
         "İş sürüyor, henüz yeni bir adım yok. Beklediğinizi kendi ağzınla, kısacık söyle.",
-        "Dot hâlâ çalışıyor. Az kaldığını tek kısa cümleyle, farklı sözlerle söyle.",
         "Sonuç henüz gelmedi. Bir saniye daha sürdüğünü doğal ve kısa söyle, tekrar etme.",
         "İş devam ediyor. Kullanıcıyı oyalamadan, kısa ve yeni bir cümleyle haber ver.",
+    ),
+    work_too_soon=(
+        "Başlatılmadı: kullanıcı sözünü bitirmemişti. Tüm isteğini dinle; hâlâ gerekiyorsa "
+        "ask_dot'u yeniden çağır."
     ),
     demo_status=("Kaynakları tarıyor", "Bulduklarını karşılaştırıyor"),
     demo_result=(

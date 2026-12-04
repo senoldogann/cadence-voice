@@ -224,8 +224,15 @@ def test_custom_locale_can_be_registered(monkeypatch):
     ("line", "other"),
     [
         ("Oğlum, ayakkabılarını giy, okula geç kalıyoruz.", True),
+        ("Oğlum, dişlerini fırçala.", True),
         ("  KIZIM gel buraya", True),
-        ("Canım, makarna ister misin?", True),
+        # said to an assistant too: the model decides, the server drops nothing
+        ("Abi, yarın hava nasıl olacak?", False),
+        ("Canım, bana bir fıkra anlat.", False),
+        ("Abla bugün dolar ne kadar?", False),
+        ("Canım, makarna ister misin?", False),
+        ("Kızım, takvimime bakar mısın?", False),  # a question
+        ("Oğlum ne yaptın", False),  # a question word, no "?" in the transcript
         ("Canım sıkılıyor bugün.", False),  # a word of endearment that is not a call
         ("Oğlum Dot'a sor bakalım.", False),  # names the assistant
         ("Bana yarın için bir liste önerir misin?", False),

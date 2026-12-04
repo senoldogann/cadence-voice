@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import time
 from typing import Any
@@ -12,6 +13,7 @@ from cadence.local import gemini_live, turn_end
 from cadence.local.gemini_live import GeminiLiveConversation, setup_message
 from cadence.local.speech_gate import SpeechGate
 from cadence.local.turn_end import TurnTaker
+from cadence.locales import voice_tr
 from test_local_gemini_live import FakeWs, Page
 
 
@@ -75,6 +77,17 @@ def test_a_sure_call_ends_the_turn_at_the_early_check() -> None:
     assert verdict.probability == 0.95
 
 
+def test_a_comma_at_0_91_does_not_end_the_turn_early() -> None:
+    # the highest a comma scored at the early check (EVALUATION.md, 2026-12-04)
+    assert turn_end.EARLY_THRESHOLD > 0.91
+    turn = two_checks([0.91, 0.91])
+    turn.add([b"\0\0" * 1600])
+    assert not turn.decide(160, turn.judge()).end
+    assert not turn.decide(224, None).end
+    assert not turn.decide(256, turn.judge()).end
+    assert turn.decide(320, None).end  # the comma's pause is over by now: a real end
+
+
 def test_a_likely_call_waits_for_the_second_check() -> None:
     turn = two_checks([0.7, 0.6])  # under the early bar, over the model's own
     turn.add([b"\0\0" * 1600])
@@ -118,6 +131,8 @@ def test_own_turns_switch_off_googles_detector() -> None:
 def realtime(ws: FakeWs) -> list[str]:
     kinds = []
     for message in ws.sent:
+        if "realtimeInput" not in message:  # a tool response
+            continue
         (kind,) = message["realtimeInput"].keys()
         kinds.append(kind)
     return kinds
@@ -206,7 +221,8 @@ async def test_a_blip_after_the_hand_over_does_not_open_a_turn() -> None:
 async def test_a_long_pause_keeps_the_first_half_for_smart_turn() -> None:
     heard: list[int] = []
     # the pause outlasts the gate (it closes), then the user goes on within GOES_ON_S
-    kinds, _ = await run(0.9, [0.9] * 6 + [0.1] * 20 + [0.9] * 6 + [0.1] * 11, heard)
+    # a sure call (one judgement per pause), so heard[1] is the second pause's
+    kinds, _ = await run(0.97, [0.9] * 6 + [0.1] * 20 + [0.9] * 6 + [0.1] * 11, heard)
     assert turn_messages(kinds) == ["activityStart", "activityEnd"] * 2
     assert heard[1] > heard[0]  # the second judgement hears the whole sentence
 
@@ -214,7 +230,7 @@ async def test_a_long_pause_keeps_the_first_half_for_smart_turn() -> None:
 async def test_a_turn_long_after_the_hand_over_starts_afresh(monkeypatch: Any) -> None:
     monkeypatch.setattr(gemini_live, "GOES_ON_S", 0.0)
     heard: list[int] = []
-    await run(0.9, [0.9] * 16 + [0.1] * 20 + [0.9] * 6 + [0.1] * 11, heard)
+    await run(0.97, [0.9] * 16 + [0.1] * 20 + [0.9] * 6 + [0.1] * 11, heard)  # a sure call
     assert heard[1] < heard[0]  # a new turn: the old sentence is not judged again
 
 
@@ -455,3 +471,48 @@ async def test_with_no_half_answer_the_answer_plays_at_once() -> None:
     await end_the_turn(conversation, ws)
     await conversation._handle({"serverContent": {"modelTurn": {"parts": [PCM]}}})
     assert page.audio == 3
+
+
+async def test_googles_interruption_in_the_hold_leaves_the_whole_answer_audible() -> None:
+    conversation, page, ws = await reopened_before_dot_was_heard()
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [PCM]}}})
+    await conversation._handle({"serverContent": {"interrupted": True}})  # Google dropped it
+    await end_the_turn(conversation, ws)
+    # no words of the user's were transcribed in between to lift the mute
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [PCM]}}})
+    assert page.audio == 3
+
+
+async def test_a_half_answer_closed_by_generation_complete_lets_the_whole_answer_play() -> None:
+    conversation, page, ws = await reopened_before_dot_was_heard()
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [PCM]}}})
+    await end_the_turn(conversation, ws)
+    await conversation._handle({"serverContent": {"generationComplete": True}})  # no turnComplete
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [PCM]}}})
+    assert page.audio == 3
+
+
+async def test_a_work_call_on_half_a_sentence_starts_no_work() -> None:
+    asked: list[str] = []
+
+    async def ask_dot(request: str, on_status: Any = None) -> str:
+        asked.append(request)
+        return "tamam"
+
+    conversation, page, ws = await reopened_before_dot_was_heard()
+    conversation._work = ask_dot
+    early = {"id": "h1", "name": "ask_dot", "args": {"request": "takvimime bak"}}
+    await conversation._handle({"toolCall": {"functionCalls": [early]}})
+    sent = [m["toolResponse"]["functionResponses"][0] for m in ws.sent if "toolResponse" in m]
+    (response,) = sent
+    assert response["scheduling"] == "SILENT"
+    assert response["response"]["result"] == voice_tr.COPY.work_too_soon
+    assert conversation._tasks == set()  # no work started on half a request
+    await end_the_turn(conversation, ws)
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [PCM]}}})
+    assert page.audio == 0  # that answer's audio goes with it
+    await conversation._handle({"serverContent": {"turnComplete": True}})
+    whole = {"id": "h2", "name": "ask_dot", "args": {"request": "takvimime bak, yarın için"}}
+    await conversation._handle({"toolCall": {"functionCalls": [whole]}})
+    await asyncio.gather(*conversation._tasks)
+    assert asked == ["takvimime bak, yarın için"]

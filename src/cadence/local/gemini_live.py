@@ -93,15 +93,21 @@ StatusSink = Callable[[str], Awaitable[None]]
 # on_status, so the voice can tell the user what is happening instead of sitting silent.
 WorkHandler = Callable[[str, StatusSink | None], Awaitable[str]]
 # A progress line becomes an intermediate tool response (willContinue) that makes the model say a
-# short sentence. Lines are timed by Dot's silence, not by the clock: a line with news (the first
-# one, or Dot's newest status) once Dot has been quiet WORK_QUIET_S, a line with no news
-# (``LiveCopy.work_waiting``) once it has been quiet WORK_WAITING_S. The model takes ~0.5 s to
-# start speaking a line, so the longest silence is about WORK_QUIET_S + 0.5 s. Measured on
-# 2026-12-04 (cadence-bench tr-work, an 8 s task): the first line waiting 3.5 s on the clock left
-# 3.2 s of dead air.
+# short sentence. Lines are timed by a shared silence, not by the clock: neither Dot nor the user
+# talking (the user's own talk is no gap to fill). A line with news (the first one, or Dot's newest
+# status) goes once that silence lasts WORK_QUIET_S; a line with no news (``LiveCopy.work_waiting``)
+# waits longer each time: WORK_WAITING_S, then twice that, up to WORK_WAITING_MAX_S. A line the
+# model has not spoken gets one retry at most, then nothing more until Dot is heard; a task gets
+# WORK_LINES_MAX lines in all. Measured on 2026-12-04 (cadence-bench tr-work, an 8 s task): the
+# first line waiting 3.5 s on the clock left 3.2 s of dead air.
 WORK_QUIET_S = float(os.environ.get("CADENCE_WORK_QUIET_S", "0.6"))
 WORK_WAITING_S = 2.5
+WORK_WAITING_MAX_S = 10.0
+WORK_LINES_MAX = 4
 WORK_TICK_S = 0.1  # how often the quiet is checked
+# An answer dropped up to its end (half a sentence's, or one for someone else) is let through
+# again after this long even if Google never closes it, so the next answer is never lost.
+DROP_MAX_S = 6.0
 
 
 def persona_text(copy: LiveCopy, with_work: bool) -> str:
@@ -176,8 +182,10 @@ def load_turn_judge() -> turn_end.Judge | None:
 class GeminiLiveConversation:
     """One page connection bridged to one Gemini Live session (re-opened if Google drops it)."""
 
-    # A line that opens by calling someone else ("Oğlum, ...", the locale's ``calls_other``) and
-    # never names Dot gets no answer, whatever the model chose (the bench's bare arm has none).
+    # A line surely for someone else (``Listening.calls_someone_else``: "Oğlum, dişlerini fırçala.",
+    # no question, Dot not named) gets no answer, whatever the model chose, unless the model asked
+    # for work on it. Ambiguous calls (abi, abla, canım, a question) are left to the model. The
+    # bench's bare arm has no such rule.
     QUIET_FOR_OTHERS = True
 
     def __init__(
@@ -227,6 +235,9 @@ class GeminiLiveConversation:
         # half sentence. Its audio is held back while the user talks (``_stale_seen``: some came).
         self._hold_reply = False
         self._stale_seen = False
+        self._drop_since = 0.0  # monotonic time the answer being dropped began to be
+        self._dropped_for_other = False  # the drop is for a line that called someone else
+        self._line_called_tool = False  # the user's current line made the model ask for work
         self._speech_id = 0
         self._underruns = 0
         self._resume: str | None = None  # the latest session resumption handle
@@ -303,7 +314,7 @@ class GeminiLiveConversation:
     async def _lost(self) -> None:
         """The session ended under us: silence the page, then open a new session."""
         await self._send_text(protocol.stop())
-        self._muted = self._drop_answer = False
+        self._muted = self._drop_answer = self._dropped_for_other = False
         self._hold_reply = self._stale_seen = False
         self._turn_open = False  # the new session starts with no turn of ours open
         self._held.clear()
@@ -414,7 +425,10 @@ class GeminiLiveConversation:
                 # finishes the answer instead, its rest is dropped here up to its turnComplete,
                 # the user's words or not.
                 await self._send_text(protocol.stop())
-                self._muted = self._drop_answer = self._speaking
+                if self._speaking:
+                    self._drop()
+                else:  # the page played the end of an answer Google had finished sending
+                    self._muted = self._drop_answer = self._dropped_for_other = False
                 await self._end_speech()
             elif reopened:
                 # nothing heard yet, but an answer to the first half may be on its way: it must
@@ -442,7 +456,12 @@ class GeminiLiveConversation:
                 # the half sentence's answer had begun: drop the rest of it, up to its own
                 # turnComplete; the answer to the whole sentence follows
                 log.info("an answer to half the sentence came while the user went on; dropped")
-                self._muted = self._drop_answer = True
+                self._drop()
+            elif not self._drop_answer:
+                # Google cut the old answer at our activityStart (`interrupted`): what comes
+                # after this hand-over is the answer to it, even if no words of the user's were
+                # transcribed in between to lift the mute
+                self._muted = False
             self._hold_reply = self._stale_seen = False
             await self._realtime({"activityEnd": {}})
             log.info(
@@ -484,21 +503,39 @@ class GeminiLiveConversation:
             await self._ws.send_str(json.dumps(body))
 
     async def _close_heard_line(self) -> None:
+        self._line_called_tool = False  # the next line is weighed afresh
         if self._heard:
             await self._send_text(protocol.caption("user", "".join(self._heard), final=True))
             self._heard = []
 
     def _for_someone_else(self) -> bool:
-        """The user's line, as Google transcribed it so far, calls someone else."""
+        """The user's line, as Google transcribed it so far, is surely for someone else, and
+        the model asked for no work on it."""
         return (
             self.QUIET_FOR_OTHERS
             and bool(self._heard)
+            and not self._line_called_tool
             and self._copy.listening.calls_someone_else("".join(self._heard))
         )
+
+    def _drop(self, *, for_other: bool = False) -> None:
+        """Drop the answer now coming, up to its end (or DROP_MAX_S)."""
+        self._muted = self._drop_answer = True
+        self._dropped_for_other = for_other
+        self._drop_since = time.monotonic()
 
     def _dot_audible(self) -> bool:
         """Dot is speaking, or the page still plays the end of what it said."""
         return self._speaking or time.monotonic() - self._page_busy_at < PAGE_BUSY_S
+
+    def _user_talking(self) -> bool:
+        """The user is speaking: a turn of ours is open, a voice under Dot's is being weighed,
+        or the speech gate hears a voice."""
+        return (
+            self._turn_open
+            or self._contest_ms is not None
+            or (self._gate is not None and self._gate.open)
+        )
 
     def note_played(self, message: dict[str, object]) -> None:
         """The page's playback report: whether Dot's voice still plays, and a dry spell (a
@@ -526,6 +563,18 @@ class GeminiLiveConversation:
             self._first_message_ms = (time.monotonic() - self._turn_ended_at) * 1000
         if "toolCall" in data:
             for call in data["toolCall"].get("functionCalls", []):
+                if self._hold_reply and self._turn_open:
+                    # the answer to half a sentence asks for work: none starts on half a request.
+                    # The model hears it was not started and calls again for the whole sentence.
+                    log.info("a work call for half a sentence; not started")
+                    self._stale_seen = True  # its audio is dropped with the rest of that answer
+                    body = {"result": self._copy.work_too_soon}
+                    await self._tool_response(call, self._session, body, scheduling="SILENT")
+                    continue
+                self._line_called_tool = True  # the line was for Dot after all: never dropped
+                if self._dropped_for_other:
+                    log.info("the line asked Dot for work; its answer is heard after all")
+                    self._muted = self._drop_answer = self._dropped_for_other = False
                 if any(not task.done() for task in self._calls.values()):
                     # The model asked again while Dot works (older models repeat a call after a
                     # status update): one task at a time, and no second "bakıyorum".
@@ -558,7 +607,8 @@ class GeminiLiveConversation:
             await self._send_text(protocol.stop())  # first: the speaker must go quiet now
             log.info("Gemini heard the user cut in; the answer stops")
             self._muted = True
-            self._drop_answer = False  # Google dropped it itself: the usual rules from here
+            # Google dropped it itself: the usual rules from here
+            self._drop_answer = self._dropped_for_other = False
             self._stale_seen = False
             await self._end_speech()
             return  # whatever audio rode along belongs to the answer that was cut
@@ -568,15 +618,21 @@ class GeminiLiveConversation:
                 self._muted = False  # the user's new words: the next audio is a fresh answer
             self._heard.append(heard)
             await self._send_text(protocol.caption("user", "".join(self._heard), final=False))
+        # The answer being dropped ends with its turnComplete or generationComplete (no audio of
+        # it follows either); if Google never says so, DROP_MAX_S lets the next answer through.
+        ended = bool(content.get("turnComplete") or content.get("generationComplete"))
+        if self._drop_answer and time.monotonic() - self._drop_since > DROP_MAX_S:
+            log.warning("a dropped answer never ended; the next audio is heard")
+            self._muted = self._drop_answer = self._dropped_for_other = False
         if self._muted:
-            if content.get("turnComplete"):
-                self._muted = self._drop_answer = False
+            if ended:
+                self._muted = self._drop_answer = self._dropped_for_other = False
             return
         if self._hold_reply and self._turn_open:
             # an answer to the first half while the user still talks: never under their voice
             if content.get("modelTurn"):
                 self._stale_seen = True
-            if content.get("turnComplete"):
+            if ended:
                 self._stale_seen = False  # it ended here; the next answer is the whole one's
             return
         for part in content.get("modelTurn", {}).get("parts", []):
@@ -584,7 +640,7 @@ class GeminiLiveConversation:
             if inline and str(inline.get("mimeType", "")).startswith("audio/pcm"):
                 if not self._speaking and self._for_someone_else():
                     log.info("the line called someone else; Dot's answer is dropped")
-                    self._muted = self._drop_answer = True
+                    self._drop(for_other=True)
                     await self._close_heard_line()
                     return
                 await self._begin_speech()
@@ -616,9 +672,7 @@ class GeminiLiveConversation:
                 "yes" if self._heard else "no",
             )
             self._turn_ended_at = None
-        if self._heard:
-            await self._send_text(protocol.caption("user", "".join(self._heard), final=True))
-            self._heard = []
+        await self._close_heard_line()
         self._speaking = True
         self._said_at, self._answer_ms = [], 0.0
         self._speech_id += 1
@@ -671,7 +725,7 @@ class GeminiLiveConversation:
     async def _narrate_work(
         self, call: dict[str, Any], session: int, request: str, news: list[str]
     ) -> None:
-        """While the host works: a progress line each time Dot has been quiet long enough.
+        """While the host works: a progress line each time the call has been quiet long enough.
 
         Each is a real line (the request, Dot's own step, or a ``work_waiting`` line), never an
         empty placeholder: an empty willContinue response makes the model open a turn with
@@ -679,30 +733,37 @@ class GeminiLiveConversation:
         loop = asyncio.get_running_loop()
         quiet_from = loop.time()  # the call itself: nothing said about it yet
         told = waited = 0
-        spoken = True  # the last line was heard (a line the model has not begun is not piled on)
+        unheard = 0  # lines sent since Dot was last heard: one retry, then wait for Dot
         waiting = self._copy.work_waiting
-        while True:
+        while told < WORK_LINES_MAX:
             await asyncio.sleep(WORK_TICK_S)
             now = loop.time()
             if self._dot_audible():
-                quiet_from, spoken = now, True
+                quiet_from, unheard = now, 0
                 continue
+            if self._user_talking():
+                quiet_from = now  # never a line under the user's voice, nor right after it
+                continue
+            if unheard >= 2:
+                continue  # the model has not spoken the line nor its retry: no pile-up
             quiet = now - quiet_from
-            if quiet < (WORK_QUIET_S if spoken else WORK_WAITING_S):
+            backoff = min(WORK_WAITING_S * 2**waited, WORK_WAITING_MAX_S)
+            if quiet < (WORK_QUIET_S if unheard == 0 else backoff):
                 continue
             if news:
                 status = self._copy.work_status.format(status=news.pop())
             elif not told:
                 status = self._copy.work_started.format(request=request[:120])
-            elif waiting and quiet >= WORK_WAITING_S:
+            elif waiting and quiet >= backoff:
                 status = waiting[waited % len(waiting)]  # rotates: never the same twice in a row
                 waited += 1
             else:
                 continue
             told += 1
+            unheard += 1
             log.info("progress line %d to the voice after %.1f s of quiet", told, quiet)
             await self._tool_response(call, session, {"status": status}, will_continue=True)
-            quiet_from, spoken = loop.time(), False  # the model needs a moment to start on it
+            quiet_from = loop.time()  # the model needs a moment to start on it
 
     async def _tool_response(
         self,

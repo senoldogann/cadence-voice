@@ -87,11 +87,12 @@ MAX_SAMPLES = 8 * SAMPLE_RATE  # the model hears the last 8 s
 # 7 of 8 comma sentences were answered half-way).
 CHECK_MS = int(os.environ.get("CADENCE_TURN_CHECK_MS", "320"))
 THRESHOLD = 0.5  # the model's own cut: probability that the turn is complete
-# A sure call ends the turn sooner: P at least EARLY_THRESHOLD after EARLY_CHECK_MS of quiet (the
-# comma's P 0.89 above stays under it and waits for CHECK_MS). EARLY_CHECK_MS >= CHECK_MS turns
-# the early check off.
+# A sure call ends the turn sooner: P at least EARLY_THRESHOLD after EARLY_CHECK_MS of quiet.
+# Commas scored up to 0.91 at the early check and finished lines 0.95 to 0.99 (EVALUATION.md),
+# so 0.95 keeps the gain with a margin; a comma waits for CHECK_MS. EARLY_CHECK_MS >= CHECK_MS
+# turns the early check off.
 EARLY_CHECK_MS = int(os.environ.get("CADENCE_TURN_EARLY_MS", "200"))
-EARLY_THRESHOLD = 0.9
+EARLY_THRESHOLD = 0.95
 JUDGE_LEAD_MS = 64  # the model's ~45 ms run, done before the pause is long enough to end on
 FALLBACK_MS = int(os.environ.get("CADENCE_TURN_FALLBACK_MS", "1200"))
 
