@@ -127,8 +127,10 @@ class VoiceAgent:
             api_key=self.api_key,
         )
 
-    def app(self) -> web.Application:
-        """The page (``/``), the client (``/static/cadence-voice.js``) and the session (``/ws``)."""
+    def app(self, *, test_controls: bool = False) -> web.Application:
+        """The page (``/``), the client (``/static/cadence-voice.js``) and the session (``/ws``).
+        ``test_controls`` lets a client trigger a typed turn with a ``say`` message (benchmarks
+        and tests only)."""
 
         def factory(ws: web.WebSocketResponse) -> GeminiLiveConversation:
             return self.conversation(ws.send_bytes, ws.send_str, ws.get("voice"))
@@ -136,7 +138,12 @@ class VoiceAgent:
         async def load(_: web.Application) -> None:
             await self.load()
 
-        app = build_app(factory, allowed_origins=self.allowed_origins, authorize=self.authorize)
+        app = build_app(
+            factory,
+            test_controls=test_controls,
+            allowed_origins=self.allowed_origins,
+            authorize=self.authorize,
+        )
         app.on_startup.append(load)
         return app
 

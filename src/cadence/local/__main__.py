@@ -100,7 +100,12 @@ def serve(app: web.Application, port: int) -> None:
 
 
 def run_gemini(
-    port: int, voice: str | None, open_page: bool, to_dot: bool, demo: bool = False
+    port: int,
+    voice: str | None,
+    open_page: bool,
+    to_dot: bool,
+    demo: bool = False,
+    test_controls: bool = False,
 ) -> None:
     """The same page, bridged to Gemini Live: talk only; with ``to_dot`` real work goes to a Dot
     daemon, with ``demo`` to a fake 6 s lookup. A missing key is asked for on the terminal."""
@@ -121,7 +126,7 @@ def run_gemini(
     demo_on = demo and work is None
     if demo_on:
         work = demo_work(voice_tr.COPY)
-    app = VoiceAgent(voice_tr.COPY, work=work, voice=voice).app()
+    app = VoiceAgent(voice_tr.COPY, work=work, voice=voice).app(test_controls=test_controls)
     url = f"http://127.0.0.1:{port}"
 
     async def announce(_: web.Application) -> None:
@@ -203,6 +208,7 @@ def main() -> None:
             args.open,
             to_dot=args.brain != "front",
             demo=args.demo_work,
+            test_controls=args.test_controls,
         )
         return
     if args.cloud:

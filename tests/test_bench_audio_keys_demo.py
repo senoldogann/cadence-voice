@@ -321,6 +321,32 @@ def test_demo_work_says_on_startup_that_the_demo_tool_is_on(
     assert ("Demo tool is on" in out) is demo
 
 
+@pytest.mark.parametrize("flag", [True, False])
+def test_test_controls_reach_the_gemini_server(monkeypatch: pytest.MonkeyPatch, flag: bool) -> None:
+    import sys
+
+    from aiohttp import web
+
+    from cadence import voice as agent
+    from cadence.local import __main__ as voice
+
+    monkeypatch.setenv(KEY_NAME, "test-key")
+    seen: dict[str, Any] = {}
+    build = agent.build_app
+
+    def spy(factory: Any, **options: Any) -> web.Application:
+        seen.update(options)
+        return build(factory, **options)
+
+    monkeypatch.setattr(agent, "build_app", spy)
+    monkeypatch.setattr(voice, "serve", lambda app, port: None)
+    monkeypatch.setattr(voice, "check_port", lambda port: None)
+    argv = ["cadence-voice", "--gemini", "--port", "18997"] + (["--test-controls"] if flag else [])
+    monkeypatch.setattr(sys, "argv", argv)
+    voice.main()
+    assert seen["test_controls"] is flag
+
+
 def test_every_cadence_bench_option_has_help() -> None:
     from cadence.bench import cli
 
