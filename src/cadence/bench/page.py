@@ -223,6 +223,9 @@ class FakePage:
             self.working = bool(data.get("on"))
             self.heard.set_working(self.working)
             self.events.append((now, "working_on" if self.working else "working_off"))
+        elif kind == "progress":
+            self.heard.progress(now)
+            self.events.append((now, "progress"))
         elif kind == "caption":
             self.captions[str(data.get("who"))] = str(data.get("text", ""))
 

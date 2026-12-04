@@ -20,6 +20,7 @@ def constants(**change: object) -> PageConstants:
         "work_quiet_ms": 2500,
         "work_murmur_gap_ms": 8000,
         "work_murmurs": 2,
+        "progress_hold_ms": 0,
         "cushion": 2400,
         "cushion_grow": 1200,
         "cushion_max": 7200,
@@ -37,6 +38,7 @@ def test_the_constants_are_the_pages_own() -> None:
     assert f"WORK_QUIET_MS = {read.work_quiet_ms}," in page
     assert f"WORK_MURMUR_GAP_MS = {read.work_murmur_gap_ms}," in page
     assert f"WORK_MURMURS = {read.work_murmurs};" in page
+    assert f"PROGRESS_HOLD_MS = {read.progress_hold_ms};" in page
     assert f"this.cushion = {read.cushion};" in worklet
     assert f"Math.min({read.cushion_max}, this.cushion + {read.cushion_grow})" in worklet
     assert f"this.dryAt < {read.dry_window_s:g}" in worklet
@@ -111,6 +113,16 @@ def test_agent_audio_restarts_the_quiet() -> None:
     assert player.murmur_times == pytest.approx([now + 0.18 + 1.0], abs=0.021)
 
 
+def test_no_murmur_just_after_a_progress_line_went_to_the_model() -> None:
+    player = HeardPlayer(
+        constants(work_quiet_ms=1300, progress_hold_ms=1500), murmurs=[bytes(FRAME)]
+    )
+    player.set_working(True)
+    player.progress(0.6)  # the server's line after 0.6 s of quiet
+    play(player, 0.0, 3.0)
+    assert player.murmur_times == pytest.approx([2.1], abs=0.021)  # not at 1.3 s
+
+
 def test_the_gate_drops_a_clip_alone_and_stop_drops_everything() -> None:
     player = HeardPlayer(constants())
     player.audio(bytes(FRAME), 0.0, source="ack")
@@ -134,6 +146,8 @@ def test_the_fake_page_feeds_the_simulation() -> None:
     assert page.heard.murmurs  # the voice's think sounds
     page.on_message({"type": "working", "on": True}, 0.0)
     assert page.heard.working
+    page.on_message({"type": "progress"}, 0.5)
+    assert page.heard.last_progress_at == 0.5
     page.heard.audio(bytes(FRAME), 0.0)
     page.on_message({"type": "stop"}, 0.1)
     assert not page.heard.queue

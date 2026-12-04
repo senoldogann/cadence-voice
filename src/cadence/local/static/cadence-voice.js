@@ -39,6 +39,10 @@ const SILENCE = new Int16Array(320).buffer;
 // (2026-12-05, tr-work, bench/heard.py): the longest silence heard during an 8 s tool 1300 ms
 // against 1500 ms of measured silence; with the earlier 2.5 s / 8 s the murmur never shortened it.
 const WORK_QUIET_MS = 1300, WORK_MURMUR_GAP_MS = 2500, WORK_MURMURS = 2;
+// The server hands the model a progress line after 0.6 s of quiet (`progress`), and the model
+// speaks it about 1 s later: no murmur for this long after one, so a "hmm" never plays just
+// before the model's own words and pushes them back.
+const PROGRESS_HOLD_MS = 1500;
 
 // Listening sounds. Gemini Live answers ~0.95 s after the user stops, whatever the settings; a
 // person makes a small sound within a quarter second. When the user has spoken for a while and
@@ -122,7 +126,7 @@ function CadenceVoice(options = {}) {
   let spoken; // [time, speaker level] over the last 300 ms
   // The client's own sounds (listening and work clips) are not the agent speaking: the server
   // must not take the user's next words for a cut-in over them.
-  let clipStart, clipEnd, working, workMurmurs, lastWorkSoundAt;
+  let clipStart, clipEnd, working, workMurmurs, lastWorkSoundAt, lastProgressAt;
   let acks, ackedThisTurn, spokeFrom, lastLoud, lastAudioAt, lastAckAt, lastAckSound, userText;
   let rules;
   function reset() { // everything a session learned; a new start begins from scratch
@@ -131,7 +135,7 @@ function CadenceVoice(options = {}) {
     playerBusy = false; held = false; holdTimer = 0; floor = 0.005;
     coupling = 0.5; gateOpen = false; lastPlayAt = -1e9; ownTurns = false;
     spoken = [];
-    clipStart = 0; clipEnd = 0; working = false; workMurmurs = 0; lastWorkSoundAt = 0;
+    clipStart = 0; clipEnd = 0; working = false; workMurmurs = 0; lastWorkSoundAt = 0; lastProgressAt = -1e9;
     acks = []; ackedThisTurn = false; spokeFrom = 0; lastLoud = 0; lastAudioAt = 0;
     lastAckAt = -1e9; lastAckSound = ''; userText = '';
     rules = compileRules();
@@ -190,6 +194,7 @@ function CadenceVoice(options = {}) {
     if (!working || playerBusy || gateOpen || !acks.length || workMurmurs >= WORK_MURMURS) return;
     const now = performance.now();
     if (now - Math.max(lastAudioAt, lastPlayAt) < WORK_QUIET_MS || now - lastWorkSoundAt < WORK_MURMUR_GAP_MS) return;
+    if (now - lastProgressAt < PROGRESS_HOLD_MS) return; // the model's own line is on its way
     const clip = pickAck(acks, 'think', lastAckSound);
     if (!clip) return;
     workMurmurs += 1; lastWorkSoundAt = now; lastAckAt = now; lastAckSound = clip.sound;
@@ -308,6 +313,7 @@ function CadenceVoice(options = {}) {
       if (message.type === 'listening') rules = compileRules(message);
       if (message.type === 'gate') onGate(message.open);
       if (message.type === 'working') { working = message.on; if (working) { workMurmurs = 0; lastWorkSoundAt = 0; } }
+      if (message.type === 'progress') lastProgressAt = performance.now();
       if (message.type === 'speech' && message.phase === 'start') { ackedThisTurn = false; spokeFrom = 0; userText = ''; }
       if (message.type === 'resume') { clearTimeout(holdTimer); resumeVoice(); }
       if (message.type === 'stop') { clearTimeout(holdTimer); held = false; player.port.postMessage({ stop: true }); }

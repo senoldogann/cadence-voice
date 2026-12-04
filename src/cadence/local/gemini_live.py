@@ -898,6 +898,7 @@ class GeminiLiveConversation:
             unheard += 1
             log.info("progress line %d to the voice after %.1f s of quiet", told, quiet)
             await self._tool_response(call, session, {"status": status}, will_continue=True)
+            await self._send_text(protocol.progress())  # the page holds its "hmm" for it
             quiet_from = loop.time()  # the model needs a moment to start on it
 
     async def _tool_response(

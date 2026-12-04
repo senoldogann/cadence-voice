@@ -8,7 +8,8 @@ the bench measures at the WebSocket. The real page does two things more:
   spell mid-answer (new audio within ``dry_window_s`` of running dry) grows the cushion.
 - ``static/cadence-voice.js`` (maybeWorkMurmur) plays a think sound ("hmm") in the answering
   voice when a task runs and nothing has played for ``WORK_QUIET_MS``, at most ``WORK_MURMURS``
-  per task, ``WORK_MURMUR_GAP_MS`` apart.
+  per task, ``WORK_MURMUR_GAP_MS`` apart, and none within ``PROGRESS_HOLD_MS`` of the server's
+  ``progress`` message (a progress line the model is about to speak).
 
 ``HeardPlayer`` replays both on the fake page's own events (audio in, gate, hold, stop,
 listening sounds, the task's start and end), with the constants read from those two files
@@ -36,6 +37,7 @@ class PageConstants:
     work_quiet_ms: int
     work_murmur_gap_ms: int
     work_murmurs: int
+    progress_hold_ms: int
     cushion: int  # 24 kHz samples
     cushion_grow: int
     cushion_max: int
@@ -65,6 +67,7 @@ def read_page_constants(static: Path | None = None) -> PageConstants:
         page,
         "cadence-voice.js",
     )
+    hold = _find(r"const PROGRESS_HOLD_MS = (\d+);", page, "cadence-voice.js")
     cushion = _find(r"this\.cushion = (\d+);", worklet, "worklets.js")
     grow = _find(
         r"currentTime - this\.dryAt < ([\d.]+)\) \{\s*this\.underruns \+= 1;\s*"
@@ -76,6 +79,7 @@ def read_page_constants(static: Path | None = None) -> PageConstants:
         work_quiet_ms=int(murmur.group(1)),
         work_murmur_gap_ms=int(murmur.group(2)),
         work_murmurs=int(murmur.group(3)),
+        progress_hold_ms=int(hold.group(1)),
         cushion=int(cushion.group(1)),
         cushion_grow=int(grow.group(3)),
         cushion_max=int(grow.group(2)),
@@ -104,6 +108,7 @@ class HeardPlayer:
     murmured: int = 0  # murmurs this task
     murmur_index: int = 0
     last_murmur_at: float = -1e9  # (the page's 0 is its load time: long before a task)
+    last_progress_at: float = -1e9  # the server's last `progress` message
     last_audio_at: float = -1e9
     last_play_at: float = -1e9
     murmur_times: list[float] = field(default_factory=list)
@@ -155,6 +160,10 @@ class HeardPlayer:
             self.murmured = 0
             self.last_murmur_at = -1e9
 
+    def progress(self, now: float) -> None:
+        """The server sent a progress line to the model (``progress``)."""
+        self.last_progress_at = now
+
     # --- the clock ------------------------------------------------------------------------
 
     def tick(self, now: float, *, held: bool, gate_open: bool) -> None:
@@ -193,6 +202,8 @@ class HeardPlayer:
         quiet_ms = (now - max(self.last_audio_at, self.last_play_at)) * 1000
         if quiet_ms < c.work_quiet_ms or (now - self.last_murmur_at) * 1000 < c.work_murmur_gap_ms:
             return
+        if (now - self.last_progress_at) * 1000 < c.progress_hold_ms:
+            return  # the model's own line is on its way
         clip = self.murmurs[self.murmur_index % len(self.murmurs)]
         self.murmur_index += 1  # the next one is another sound
         self.murmured += 1

@@ -1,0 +1,22 @@
+local/probe_murmur_delay.py, 2026-12-05 00:40-00:50 EET, gemini-4-live (free tier), Apple M4 (load 3 to 4)
+cadence-bench --lang tr --only tr-work --reps 3 --arms on (Cadence on, Turkish, an 8 s tool), simulated page.
+The server sends `progress` to the page with each progress line; the page holds its murmur PROGRESS_HOLD_MS after one.
+
+## PROGRESS_HOLD_MS = 1500 (kept)
+agent audio held behind a murmur (ms): []
+per session: longest silence during the tool measured / heard with the page (simulated), murmurs
+  1500 / 1500, 1 murmur
+  1300 / 1280, 1 murmur
+  1500 / 1480, 1 murmur
+
+## PROGRESS_HOLD_MS = 0 (the page as before: murmur after 1.3 s of quiet, whatever the server sent)
+agent audio held behind a murmur (ms): [379, 539, 579]
+per session: longest silence measured / heard (simulated), murmurs
+  1740 / 1360, 2 murmurs
+  1440 / 1300, 2 murmurs
+  1560 / 1280, 2 murmurs
+
+Reading: without the hold, in every session one murmur was queued just before the model's own
+progress line and held it back 0.4 to 0.6 s; with the hold none did. The price: that murmur no
+longer covers the gap before the model's line, so the longest silence heard is 100 to 250 ms longer
+(p50 of the 6 sessions per setting, with the two plain bench runs: 1430 ms against 1290 ms).

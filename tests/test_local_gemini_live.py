@@ -322,9 +322,11 @@ def long_task(
     user_talks_until: float = 0.0,
     seconds: float = 60.0,
     statuses: tuple[tuple[float, str], ...] = (),
+    page_events: list[str] | None = None,
 ) -> tuple[list[str], list[float]]:
     """A ``seconds`` long Dot task, on the real timings, saying ``statuses`` (seconds after the
-    call, text) and nothing else: the progress lines sent (their text) and when."""
+    call, text) and nothing else: the progress lines sent (their text) and when. What the page
+    was told goes into ``page_events`` when given."""
     copy = dataclasses.replace(voice_tr.COPY, work_waiting=("bir", "iki", "üç"))
 
     async def scenario() -> tuple[list[str], list[float]]:
@@ -358,6 +360,8 @@ def long_task(
         await asyncio.gather(*conversation._tasks)
         for helper in helpers:
             helper.cancel()
+        if page_events is not None:
+            page_events.extend(page.events)
         responses = tool_responses(ws)
         assert responses[-1]["response"]["result"] == "tamam"
         assert ws.at[-1] == pytest.approx(seconds, abs=0.2)
@@ -376,6 +380,14 @@ def test_a_long_task_the_model_never_voices_gets_a_line_and_one_retry() -> None:
     # the first line after 0.6 s of quiet, one retry 2.5 s later, then nothing for 56 s
     assert len(lines) == 2
     assert at == pytest.approx([0.6, 3.1], abs=0.15)
+
+
+def test_the_page_is_told_of_each_progress_line() -> None:
+    # so it holds its own "hmm" while the model is about to speak the line
+    events: list[str] = []
+    lines, _ = long_task(model_speaks=False, seconds=10.0, page_events=events)
+    assert events.count("progress:") == len(lines) == 2
+    assert events.index("progress:") > events.index("working:")
 
 
 def test_a_long_task_backs_off_its_waiting_lines_and_stops_at_the_cap() -> None:

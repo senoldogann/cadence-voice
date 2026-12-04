@@ -82,6 +82,12 @@ def working(*, on: bool) -> str:
     return encode(type="working", on=on)
 
 
+def progress() -> str:
+    """A progress line went to the model during a task; it speaks it in about a second, so the
+    page holds its own work murmur meanwhile."""
+    return encode(type="progress")
+
+
 def caption(who: Literal["user", "agent"], text: str, *, final: bool) -> str:
     return encode(type="caption", who=who, text=text, final=final)
 
