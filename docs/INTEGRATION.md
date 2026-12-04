@@ -75,7 +75,7 @@ async def work(request: str, on_status) -> str:
 ```
 
 - `request` is the task in the user's words, as the model understood it.
-- `on_status` lines are spoken at most every 4.5 s, the first after 1.5 s; with none, the voice says once after 3.5 s that it is on it and the page fills the gaps with a "hmm".
+- Progress lines are timed by silence, not the clock: a line goes once neither the voice nor the user has spoken for 0.6 s (`CADENCE_WORK_QUIET_S`), never while the user talks. The first line is the request itself; after it, your newest `on_status` line (a newer one replaces one not told yet). With no news, a `LiveCopy.work_waiting` line after 2.5, then 5, then 10 s of quiet, three such lines a task at most. Your `on_status` lines are never capped: one sent late in a long task is still spoken. A line the model has not spoken gets one retry, then nothing until the voice is heard again. The page plays a "hmm" after 2.5 s of quiet while the task runs (two at most).
 - If the user hangs up, the handler's task is cancelled: clean up in `finally`.
 - If it raises, the model hears `work_failed` and says so; the session goes on.
 - One task at a time: a second call while one runs is answered with `work_busy`.

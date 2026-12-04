@@ -516,3 +516,24 @@ async def test_a_work_call_on_half_a_sentence_starts_no_work() -> None:
     await conversation._handle({"toolCall": {"functionCalls": [whole]}})
     await asyncio.gather(*conversation._tasks)
     assert asked == ["takvimime bak, yarın için"]
+
+
+async def test_the_whole_sentences_work_call_ends_a_half_answer_google_never_closed() -> None:
+    release = asyncio.Event()
+
+    async def ask_dot(request: str, on_status: Any = None) -> str:
+        await release.wait()
+        return "tamam"
+
+    conversation, page, ws = await reopened_before_dot_was_heard()
+    conversation._work = ask_dot
+    early = {"id": "h1", "name": "ask_dot", "args": {"request": "takvimime bak"}}
+    await conversation._handle({"toolCall": {"functionCalls": [early]}})
+    await end_the_turn(conversation, ws)
+    # no audio and no turnComplete for the half answer: the whole sentence's call comes next
+    whole = {"id": "h2", "name": "ask_dot", "args": {"request": "takvimime bak, yarın için"}}
+    await conversation._handle({"toolCall": {"functionCalls": [whole]}})
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [PCM]}}})
+    assert page.audio == 3  # its "bakıyorum" is heard
+    release.set()
+    await asyncio.gather(*conversation._tasks)

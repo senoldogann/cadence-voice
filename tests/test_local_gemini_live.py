@@ -8,6 +8,7 @@ import dataclasses
 import itertools
 import json
 import selectors
+import types
 from typing import Any
 
 import pytest
@@ -316,15 +317,24 @@ async def model_speaks_each_line(conversation: GeminiLiveConversation, ws: Timed
 
 
 def long_task(
-    *, model_speaks: bool, user_talks_until: float = 0.0, seconds: float = 60.0
+    *,
+    model_speaks: bool,
+    user_talks_until: float = 0.0,
+    seconds: float = 60.0,
+    statuses: tuple[tuple[float, str], ...] = (),
 ) -> tuple[list[str], list[float]]:
-    """A ``seconds`` long Dot task with no status of its own, on the real timings: the progress
-    lines sent (their text) and when (seconds after the call)."""
+    """A ``seconds`` long Dot task, on the real timings, saying ``statuses`` (seconds after the
+    call, text) and nothing else: the progress lines sent (their text) and when."""
     copy = dataclasses.replace(voice_tr.COPY, work_waiting=("bir", "iki", "üç"))
 
     async def scenario() -> tuple[list[str], list[float]]:
         async def ask_dot(_: str, on_status: Any = None) -> str:
-            await asyncio.sleep(seconds)
+            elapsed = 0.0
+            for at, text in statuses:
+                await asyncio.sleep(at - elapsed)
+                elapsed = at
+                await on_status(text)
+            await asyncio.sleep(seconds - elapsed)
             return "tamam"
 
         page = Page()
@@ -370,13 +380,24 @@ def test_a_long_task_the_model_never_voices_gets_a_line_and_one_retry() -> None:
 
 def test_a_long_task_backs_off_its_waiting_lines_and_stops_at_the_cap() -> None:
     lines, at = long_task(model_speaks=True)
-    assert len(lines) == gemini_live.WORK_LINES_MAX == 4
+    assert len(lines) == 1 + gemini_live.WORK_WAITING_LINES_MAX == 4
     assert lines[0] == voice_tr.COPY.work_started.format(request="")
     assert lines[1:] == ["bir", "iki", "üç"]  # rotating, never the same twice in a row
     # each spoken in 2 s from 0.5 s after it came; the waits after it: 2.5, then 5, then 10 s
     spoken_end = [t + 2.5 for t in at]
     waits = [b - a for a, b in itertools.pairwise(spoken_end)]
     assert [w - 2.5 for w in waits] == pytest.approx([2.5, 5.0, 10.0], abs=0.3)
+
+
+def test_dots_status_after_the_waiting_lines_cap_is_still_spoken() -> None:
+    # a 60 s task: the no-news lines are used up by 26 s, Dot's own news at 30 and 45 s
+    statuses = ((30.0, "Takvimi açtı"), (45.0, "Mailleri okuyor"))
+    lines, at = long_task(model_speaks=True, statuses=statuses)
+    status = voice_tr.COPY.work_status
+    assert lines[1:4] == ["bir", "iki", "üç"]  # the cap is reached first
+    assert lines[4:] == [status.format(status=text) for _, text in statuses]
+    # each told as it came: Dot had been quiet for more than WORK_QUIET_S already
+    assert at[4:] == pytest.approx([30.0, 45.0], abs=0.3)
 
 
 def test_no_progress_line_while_the_user_talks() -> None:
@@ -635,3 +656,20 @@ async def test_a_dropped_answer_that_never_ends_lets_the_next_one_through(
     monkeypatch.setattr(gemini_live, "DROP_MAX_S", 0.0)  # Google never closed it
     await conversation._handle({"serverContent": {"modelTurn": {"parts": [audio()]}}})
     assert page.audio > 0
+
+
+async def test_a_long_dropped_answer_never_turns_audible_mid_sentence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = [100.0]
+    monkeypatch.setattr(gemini_live, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
+    conversation, page, _ = bridge()
+    words = {"inputTranscription": {"text": "Oğlum, dişlerini fırçala."}}
+    await conversation._handle({"serverContent": words})
+    for _ in range(12):  # an answer for someone else streams for 11 s, never closed
+        await conversation._handle({"serverContent": {"modelTurn": {"parts": [audio()]}}})
+        clock[0] += 1.0
+    assert page.audio == 0  # past DROP_MAX_S from the drop's start, still none of it heard
+    clock[0] += gemini_live.DROP_MAX_S  # then nothing of it for DROP_MAX_S
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [audio()]}}})
+    assert page.audio > 0  # the next answer is heard

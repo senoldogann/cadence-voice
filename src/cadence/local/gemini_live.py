@@ -97,16 +97,18 @@ WorkHandler = Callable[[str, StatusSink | None], Awaitable[str]]
 # talking (the user's own talk is no gap to fill). A line with news (the first one, or Dot's newest
 # status) goes once that silence lasts WORK_QUIET_S; a line with no news (``LiveCopy.work_waiting``)
 # waits longer each time: WORK_WAITING_S, then twice that, up to WORK_WAITING_MAX_S. A line the
-# model has not spoken gets one retry at most, then nothing more until Dot is heard; a task gets
-# WORK_LINES_MAX lines in all. Measured on 2026-12-04 (cadence-bench tr-work, an 8 s task): the
+# model has not spoken gets one retry at most, then nothing more until Dot is heard. A task gets
+# WORK_WAITING_LINES_MAX lines with no news; Dot's own statuses are never capped, so news late in
+# a long task is still told. Measured on 2026-12-04 (cadence-bench tr-work, an 8 s task): the
 # first line waiting 3.5 s on the clock left 3.2 s of dead air.
 WORK_QUIET_S = float(os.environ.get("CADENCE_WORK_QUIET_S", "0.6"))
 WORK_WAITING_S = 2.5
 WORK_WAITING_MAX_S = 10.0
-WORK_LINES_MAX = 4
+WORK_WAITING_LINES_MAX = 3
 WORK_TICK_S = 0.1  # how often the quiet is checked
 # An answer dropped up to its end (half a sentence's, or one for someone else) is let through
-# again after this long even if Google never closes it, so the next answer is never lost.
+# again once DROP_MAX_S pass with none of its audio, even if Google never closes it, so the next
+# answer is never lost and a long dropped answer never turns audible mid-sentence.
 DROP_MAX_S = 6.0
 
 
@@ -235,8 +237,11 @@ class GeminiLiveConversation:
         # half sentence. Its audio is held back while the user talks (``_stale_seen``: some came).
         self._hold_reply = False
         self._stale_seen = False
-        self._drop_since = 0.0  # monotonic time the answer being dropped began to be
-        self._dropped_for_other = False  # the drop is for a line that called someone else
+        # monotonic time of the drop's start or of its last dropped audio: DROP_MAX_S runs from it
+        self._dropped_audio_at = 0.0
+        # a later work call lifts the drop: it was for a line that called someone else, or for
+        # the answer to half a sentence (a call after the hand-over is the whole sentence's)
+        self._drop_lifts_on_call = False
         self._line_called_tool = False  # the user's current line made the model ask for work
         self._speech_id = 0
         self._underruns = 0
@@ -314,7 +319,7 @@ class GeminiLiveConversation:
     async def _lost(self) -> None:
         """The session ended under us: silence the page, then open a new session."""
         await self._send_text(protocol.stop())
-        self._muted = self._drop_answer = self._dropped_for_other = False
+        self._muted = self._drop_answer = self._drop_lifts_on_call = False
         self._hold_reply = self._stale_seen = False
         self._turn_open = False  # the new session starts with no turn of ours open
         self._held.clear()
@@ -428,7 +433,7 @@ class GeminiLiveConversation:
                 if self._speaking:
                     self._drop()
                 else:  # the page played the end of an answer Google had finished sending
-                    self._muted = self._drop_answer = self._dropped_for_other = False
+                    self._muted = self._drop_answer = self._drop_lifts_on_call = False
                 await self._end_speech()
             elif reopened:
                 # nothing heard yet, but an answer to the first half may be on its way: it must
@@ -454,9 +459,10 @@ class GeminiLiveConversation:
             self._first_message_ms = None
             if self._hold_reply and self._stale_seen:
                 # the half sentence's answer had begun: drop the rest of it, up to its own
-                # turnComplete; the answer to the whole sentence follows
+                # turnComplete; the answer to the whole sentence follows, and its work call
+                # ends the drop if Google never closed the half answer before it
                 log.info("an answer to half the sentence came while the user went on; dropped")
-                self._drop()
+                self._drop(lifts_on_call=True)
             elif not self._drop_answer:
                 # Google cut the old answer at our activityStart (`interrupted`): what comes
                 # after this hand-over is the answer to it, even if no words of the user's were
@@ -518,11 +524,11 @@ class GeminiLiveConversation:
             and self._copy.listening.calls_someone_else("".join(self._heard))
         )
 
-    def _drop(self, *, for_other: bool = False) -> None:
-        """Drop the answer now coming, up to its end (or DROP_MAX_S)."""
+    def _drop(self, *, lifts_on_call: bool = False) -> None:
+        """Drop the answer now coming, up to its end (or DROP_MAX_S with none of its audio)."""
         self._muted = self._drop_answer = True
-        self._dropped_for_other = for_other
-        self._drop_since = time.monotonic()
+        self._drop_lifts_on_call = lifts_on_call
+        self._dropped_audio_at = time.monotonic()
 
     def _dot_audible(self) -> bool:
         """Dot is speaking, or the page still plays the end of what it said."""
@@ -572,9 +578,9 @@ class GeminiLiveConversation:
                     await self._tool_response(call, self._session, body, scheduling="SILENT")
                     continue
                 self._line_called_tool = True  # the line was for Dot after all: never dropped
-                if self._dropped_for_other:
-                    log.info("the line asked Dot for work; its answer is heard after all")
-                    self._muted = self._drop_answer = self._dropped_for_other = False
+                if self._drop_lifts_on_call:
+                    log.info("a work call after the drop; the answer with it is heard")
+                    self._muted = self._drop_answer = self._drop_lifts_on_call = False
                 if any(not task.done() for task in self._calls.values()):
                     # The model asked again while Dot works (older models repeat a call after a
                     # status update): one task at a time, and no second "bakıyorum".
@@ -608,7 +614,7 @@ class GeminiLiveConversation:
             log.info("Gemini heard the user cut in; the answer stops")
             self._muted = True
             # Google dropped it itself: the usual rules from here
-            self._drop_answer = self._dropped_for_other = False
+            self._drop_answer = self._drop_lifts_on_call = False
             self._stale_seen = False
             await self._end_speech()
             return  # whatever audio rode along belongs to the answer that was cut
@@ -619,14 +625,19 @@ class GeminiLiveConversation:
             self._heard.append(heard)
             await self._send_text(protocol.caption("user", "".join(self._heard), final=False))
         # The answer being dropped ends with its turnComplete or generationComplete (no audio of
-        # it follows either); if Google never says so, DROP_MAX_S lets the next answer through.
+        # it follows either); if Google never says so, DROP_MAX_S with none of its audio lets the
+        # next answer through. Counted from the last dropped audio, not the drop's start: a long
+        # answer still streaming is never let through mid-sentence.
         ended = bool(content.get("turnComplete") or content.get("generationComplete"))
-        if self._drop_answer and time.monotonic() - self._drop_since > DROP_MAX_S:
+        now = time.monotonic()
+        if self._drop_answer and now - self._dropped_audio_at > DROP_MAX_S:
             log.warning("a dropped answer never ended; the next audio is heard")
-            self._muted = self._drop_answer = self._dropped_for_other = False
+            self._muted = self._drop_answer = self._drop_lifts_on_call = False
+        if self._drop_answer and content.get("modelTurn"):
+            self._dropped_audio_at = now
         if self._muted:
             if ended:
-                self._muted = self._drop_answer = self._dropped_for_other = False
+                self._muted = self._drop_answer = self._drop_lifts_on_call = False
             return
         if self._hold_reply and self._turn_open:
             # an answer to the first half while the user still talks: never under their voice
@@ -640,7 +651,7 @@ class GeminiLiveConversation:
             if inline and str(inline.get("mimeType", "")).startswith("audio/pcm"):
                 if not self._speaking and self._for_someone_else():
                     log.info("the line called someone else; Dot's answer is dropped")
-                    self._drop(for_other=True)
+                    self._drop(lifts_on_call=True)
                     await self._close_heard_line()
                     return
                 await self._begin_speech()
@@ -735,7 +746,7 @@ class GeminiLiveConversation:
         told = waited = 0
         unheard = 0  # lines sent since Dot was last heard: one retry, then wait for Dot
         waiting = self._copy.work_waiting
-        while told < WORK_LINES_MAX:
+        while True:  # until the work answers: Dot's news may come late in a long task
             await asyncio.sleep(WORK_TICK_S)
             now = loop.time()
             if self._dot_audible():
@@ -754,7 +765,7 @@ class GeminiLiveConversation:
                 status = self._copy.work_status.format(status=news.pop())
             elif not told:
                 status = self._copy.work_started.format(request=request[:120])
-            elif waiting and quiet >= backoff:
+            elif waiting and waited < WORK_WAITING_LINES_MAX and quiet >= backoff:
                 status = waiting[waited % len(waiting)]  # rotates: never the same twice in a row
                 waited += 1
             else:
