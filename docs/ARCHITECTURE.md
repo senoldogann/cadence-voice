@@ -39,6 +39,7 @@ The core never reads a clock, opens a socket or plays a sound. The same event st
 | `recorder.py` | Observer that writes events and actions as JSONL; `load_events` reads them back. |
 | `metrics.py` | Latency breakdown from LiveKit's per-message metrics, JSONL log, summary and CI gate. |
 | `simulation.py` | The replay engine and the `cadence-eval` CLI. |
+| `bench/` | `cadence-bench`: a versioned scene manifest, a virtual page that plays the user into a voice server's WebSocket, the bare Gemini Live baseline (`baseline.py`), scoring and the scorecard. Measures, never decides; see [EVALUATION.md](EVALUATION.md#4-cadence-bench-live-scenes-cadence-on-and-off). |
 
 ## Data flow of one user turn
 

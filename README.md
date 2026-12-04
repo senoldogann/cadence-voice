@@ -185,7 +185,10 @@ Verified by automated tests in this repository (`make check`):
 - 44 replay scenarios in Turkish and English, and a test that fails when a decision reason (found in the syntax tree) has no scenario;
 - the agent inside a **real** `AgentSession` in text mode with a scripted LLM: greeting, tool schema, tool execution, the takeover reply seeing the user's monologue and being sent without tools, live instruction updates for pace, and acceptance of our turn-handling options (`auto`, `vad`, `adaptive`);
 - the event wiring with LiveKit's real event and message types;
-- `ruff`, `ruff format`, and `mypy --strict` against LiveKit's real type information.
+- `ruff`, `ruff format`, and `mypy --strict` against LiveKit's real type information;
+- `cadence-bench`'s manifest rules, scoring maths, sounds (with fake `say` and downloads), the bare baseline bridge, and every scene kind against a scripted local voice server; the demo's key prompt and fake lookup tool.
+
+Verified on 2026-12-04 with a live Gemini Live key: the `cadence-bench --quick` run in the Benchmark section (both arms), and the one-line demo installed by `uvx` from a local clone of this commit: it asks for the key on a terminal, stops with a message without one, and serves the page and a Gemini session. Not yet verified: the same line against the GitHub URL before this commit is pushed, and the model actually calling `--demo-work`'s tool on a spoken request.
 
 Verified on 2026-12-02 with live keys, by `tools/e2e_call.py` (a synthetic caller whose Turkish voice comes from the project's own TTS chain), `cadence-doctor --live` and `tools/measure_llm_ttft.py`, against a LiveKit Cloud project in Frankfurt and a worker on a MacBook (Apple M4). Only the LiveKit, Deepgram and Anthropic keys existed, so the five chain entries that had credentials were exercised and the two that had none (`cartesia:sonic-3`, `openai:gpt-4.1-mini`) were not:
 
