@@ -7,8 +7,8 @@ No Xcode project is involved: ``swiftc`` from the command line tools is enough.
 from __future__ import annotations
 
 import hashlib
+import platform
 import subprocess
-import sys
 from pathlib import Path
 
 SWIFT_DIR = Path(__file__).parent / "swift"
@@ -21,7 +21,8 @@ class BuildError(RuntimeError):
 
 def helper_path(name: str) -> Path:
     """The compiled helper ``name`` (``cadence_stt`` or ``cadence_tts``), building it if needed."""
-    if sys.platform != "darwin":
+    # platform.system(), not sys.platform: mypy on Linux would call the rest unreachable
+    if platform.system() != "Darwin":
         raise BuildError("the Apple speech helpers need macOS")
     source = SWIFT_DIR / f"{name}.swift"
     if not source.is_file():

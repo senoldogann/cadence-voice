@@ -119,5 +119,5 @@ files = ["src/cadence"]
 warn_unreachable = true
 
 [[tool.mypy.overrides]]
-module = ["dotenv.*", "pocket_tts_turkish.*", "torch.*"]
+module = ["dotenv.*", "mlx_lm.*", "pocket_tts_turkish.*", "torch.*"]
 ignore_missing_imports = true
