@@ -7,7 +7,9 @@ speech-to-speech model does those by itself. Measured on 2026-12-03 in Turkish
 answers ("Hmm, tamam...", "Valla kıyamam...").
 
 Free tier (``GEMINI_API_KEY`` in ``.env``, a project without billing): no charge, but Google may
-use the conversation to improve its products. The audio of the microphone leaves this Mac.
+use the conversation to improve its products. The audio of the microphone leaves this Mac, and
+with the addressee judge (``addressee.py``) some lines and the last few lines of the
+conversation go as text to a Gemini text model too.
 
 Real work (calendar, mail, files, the web) is not done here: the model calls the host's tool
 (``LiveCopy.tool_name``, ``ask_dot`` for Dot) as a non-blocking function, keeps talking, and the
@@ -116,9 +118,14 @@ DROP_MAX_S = 6.0
 # asked once the line has JUDGE_AFTER_WORDS words after that one, or when the turn is handed
 # over, whichever comes first, so its answer (0.5 to 1 s) is usually in before the model's first
 # audio (about 1 s after the hand-over). An answer still out then holds that first audio at most
-# JUDGE_HOLD_MS; later than that, the line is answered as if there were no judge.
+# JUDGE_HOLD_MS; later than that, the line is answered as if there were no judge. Only a verdict
+# on the whole line drops an answer: a line that grew after it was asked is asked again once the
+# user is done (at the hand-over and on each transcript piece after it, or, with Google's
+# turn-taking, which shows no hand-over, on each new piece), JUDGE_ASKS_MAX requests a line at
+# most; and a line that names the assistant anywhere is never dropped.
 JUDGE_AFTER_WORDS = 3
 JUDGE_HOLD_MS = 150
+JUDGE_ASKS_MAX = 3
 
 
 def persona_text(copy: LiveCopy, with_work: bool) -> str:
@@ -218,6 +225,8 @@ class GeminiLiveConversation:
         # Asked whom a line opening with "Name," is for (None: no judge, nothing dropped by it).
         self._addressee = addressee_judge
         self._judgement: asyncio.Task[Verdict] | None = None  # for the current line
+        self._judged_line = ""  # the line, as it stood, that the judgement is about
+        self._judge_asks = 0  # requests made for the current line
         self._history: deque[tuple[str, str]] = deque(maxlen=addressee.CONTEXT_LINES)
         self._judging: set[asyncio.Task[Verdict]] = set()  # verdicts out, for aclose
         self._gate = speech_gate  # made on the first microphone frame (loads Silero)
@@ -336,7 +345,7 @@ class GeminiLiveConversation:
         await self._send_text(protocol.stop())
         self._muted = self._drop_answer = self._drop_lifts_on_call = False
         self._hold_reply = self._stale_seen = False
-        self._judgement = None
+        self._forget_judgement()
         self._turn_open = False  # the new session starts with no turn of ours open
         self._held.clear()
         self._contest_ms, self._contest_audio = None, []
@@ -401,6 +410,9 @@ class GeminiLiveConversation:
             # is the new answer
             self._muted = self._speaking
             await self._end_speech()
+            # a new line: what Google transcribed of the old one (it can come late, while Dot
+            # answered it) never joins it, nor does a verdict on it
+            await self._close_heard_line()
             turn.start([])
             self._held.clear()
             self._turn_open = True
@@ -527,28 +539,48 @@ class GeminiLiveConversation:
 
     async def _close_heard_line(self) -> None:
         self._line_called_tool = False  # the next line is weighed afresh
-        self._judgement = None  # a verdict still out is for this line, not the next
+        self._forget_judgement()  # a verdict still out is for this line, not the next
         if self._heard:
             line = "".join(self._heard)
             self._history.append(("user", line.strip()))
             await self._send_text(protocol.caption("user", line, final=True))
             self._heard = []
 
+    def _forget_judgement(self) -> None:
+        self._judgement, self._judged_line, self._judge_asks = None, "", 0
+
     def _maybe_judge(self, *, handed_over: bool) -> None:
-        """Ask the addressee judge about the current line, once: when it opens with one word
-        and a comma that is not the assistant's name, the model asked for no work on it, and it
-        has JUDGE_AFTER_WORDS words after that word or the turn was handed over."""
-        if self._addressee is None or self._judgement is not None or self._line_called_tool:
+        """Ask the addressee judge about the current line when it opens with one word and a
+        comma that is not the assistant's name, names the assistant nowhere, the model asked
+        for no work on it, and Dot is not speaking (words that come in while Dot speaks are
+        Google's late transcript of the line being answered). First when it has
+        JUDGE_AFTER_WORDS words after that word or the turn was handed over; again when it grew
+        since (see JUDGE_ASKS_MAX)."""
+        if self._addressee is None or self._line_called_tool or self._speaking:
             return
         line = "".join(self._heard).strip()
+        if not line or line == self._judged_line:
+            return
         listening = self._copy.listening
-        if not line or addressee.opener(line, listening.names, listening.locale) is None:
+        if addressee.opener(line, listening.names, listening.locale) is None:
             return
-        if not handed_over and addressee.words_after_opener(line) < JUDGE_AFTER_WORDS:
+        if addressee.names_assistant(line, listening.names, listening.locale):
             return
-        log.info("addressee judge asked (%s)", "at the hand-over" if handed_over else "mid-line")
+        if self._judgement is None:
+            if not handed_over and addressee.words_after_opener(line) < JUDGE_AFTER_WORDS:
+                return
+        elif self._judge_asks >= JUDGE_ASKS_MAX or (self._own_turns and not handed_over):
+            return  # the user is still talking: asked again at the hand-over
+        if self._judgement is not None:
+            self._judgement.cancel()  # its verdict is on less of the line
+        log.info(
+            "addressee judge asked (%s, %d)",
+            "at the hand-over" if handed_over else "mid-line",
+            self._judge_asks + 1,
+        )
         task = asyncio.create_task(self._judge(self._addressee, list(self._history), line))
-        self._judgement = task
+        self._judgement, self._judged_line = task, line
+        self._judge_asks += 1
         self._judging.add(task)
         task.add_done_callback(self._judging.discard)
 
@@ -572,9 +604,18 @@ class GeminiLiveConversation:
     async def _judged_for_someone_else(self) -> bool:
         """At the answer's first audio: the judge said the line is for someone else. A verdict
         still out holds this audio at most JUDGE_HOLD_MS; none by then, or a work call on the
-        line, and nothing is dropped."""
+        line, and nothing is dropped. Nor is it when the verdict is on less than the whole line
+        or the line names the assistant anywhere ("Emir, bir saniye bekle. Dot, saat kaç?")."""
         task = self._judgement
         if task is None or self._line_called_tool:
+            return False
+        line = "".join(self._heard).strip()
+        listening = self._copy.listening
+        if addressee.names_assistant(line, listening.names, listening.locale):
+            log.info("the line names the assistant; no verdict drops its answer")
+            return False
+        if line != self._judged_line:
+            log.info("the line grew after the judge was asked; it is heard")
             return False
         began = time.monotonic()
         verdict = await addressee.wait_briefly(task, JUDGE_HOLD_MS / 1000)
@@ -742,11 +783,12 @@ class GeminiLiveConversation:
             self._said.append(said)
             self._said_at.append((self._answer_ms, said))
             await self._send_text(protocol.caption("agent", "".join(self._said), final=False))
-        if content.get("turnComplete") and not self._speaking and self._heard:
-            # Dot chose silence (the words were for someone else): close the user's line so the
-            # next one starts afresh instead of piling onto it
+        if self._heard and ((self._speaking and ended) or content.get("turnComplete")):
+            # Dot chose silence (the words were for someone else), or the words came in while
+            # Dot answered (Google's transcript of the answered line, late): close the user's
+            # line so the next one starts afresh instead of piling onto it
             await self._close_heard_line()
-        if content.get("turnComplete") or content.get("generationComplete"):
+        if ended:
             await self._end_speech()
 
     async def _begin_speech(self) -> None:
@@ -778,6 +820,7 @@ class GeminiLiveConversation:
         if not self._speaking:
             return
         self._speaking = False
+        self._forget_judgement()  # the answered line's; the next line is judged afresh
         await self._send_text(protocol.speech("end", self._speech_id))
         await self._send_text(protocol.state("listening"))
 

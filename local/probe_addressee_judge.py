@@ -155,7 +155,7 @@ async def main_async(rounds: int, langs: list[str], timeout_s: float) -> None:
     for lang in langs:
         copy, mine, others = SETS[lang]
         judge = addressee.GeminiAddresseeJudge(
-            copy.addressee_prompt, os.environ["GEMINI_API_KEY"], timeout_s=timeout_s
+            copy, os.environ["GEMINI_API_KEY"], timeout_s=timeout_s
         )
         names = copy.listening.names
         rows = [(line, "assistant", shown) for line, shown in mine]

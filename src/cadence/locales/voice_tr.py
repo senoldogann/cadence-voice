@@ -108,12 +108,14 @@ LISTENING = Listening(
 )
 
 # The addressee judge's instruction (``cadence.local.addressee``), in English with Turkish
-# examples: the judge is a small text model and reads the Turkish lines either way.
+# examples: the judge is a small text model and reads the Turkish lines either way. ``{name}`` is
+# the assistant's name from ``LISTENING.names`` (``LiveCopy.judge_prompt``).
 ADDRESSEE_PROMPT = """\
 You decide whom one spoken Turkish line is addressed to. A user is at home and talks with a \
-voice assistant named Dot; other people may be in the room too. The line comes from \
+voice assistant named {name}; other people may be in the room too. The line comes from \
 speech-to-text, which capitalises every sentence start, so a capital letter says nothing about \
-a name, and "Dot" may be misheard ("Bat", "Dut", "Tot").
+a name, and the assistant's name may be misheard as a short word that sounds like it (a vowel \
+or a consonant changed).
 
 Answer "other" only when the line opens by calling another person and the rest of it speaks to \
 that person: a name (Zeynep, Mehmet, Ayşe; also names that are ordinary words: Emir, Deniz, \

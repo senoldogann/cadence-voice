@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import functools
 import re
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -71,6 +72,14 @@ class Listening:
         return re.sub(r"^\W+", "", line.lower())
 
 
+def _capitalised(word: str, locale: str) -> str:
+    """The first letter upper-cased, the Turkish way for a Turkish locale ("irem" -> "İrem")."""
+    first = word[:1]
+    if locale.startswith("tr") and first in ("i", "ı"):
+        first = "İ" if first == "i" else "I"
+    return first.upper() + word[1:]
+
+
 @functools.lru_cache(maxsize=8)
 def _python_pattern(javascript: str) -> re.Pattern[str]:
     """The client's JavaScript pattern for Python's ``re``: ``\\p{L}`` (a letter) has no
@@ -119,13 +128,47 @@ class LiveCopy:
     # word and a comma ("Emir, gel bak, ...") is shown to a fast text model with the last few
     # lines, which answers whether it is for the assistant or for someone else in the room; the
     # bridge drops the answer to the latter. Empty: no judge for this copy, nothing dropped.
+    # ``{name}`` in it becomes the assistant's names from ``listening.names`` ("Dot"), so a host
+    # that renames the assistant gets a true prompt (``judge_prompt``).
     addressee_prompt: str = ""
+    # The judge's user turn (``judge_turn``): ``{context}`` is the conversation's last lines,
+    # one per line as "label: text" with ``addressee_labels`` for the user's and the
+    # assistant's (``addressee_no_context`` when there are none yet); ``{line}`` is the new line.
+    addressee_frame: str = (
+        "Conversation so far, oldest first:\n{context}\n\n"
+        'New line from the user (speech transcript): "{line}"'
+    )
+    addressee_no_context: str = "(nothing yet)"
+    addressee_labels: tuple[str, str] = ("user", "assistant")
+    # Said for ``{name}`` when ``listening.names`` is empty, and between two names.
+    addressee_unnamed: str = "the assistant"
+    addressee_or: str = " or "
+
+    @property
+    def judge_prompt(self) -> str:
+        """``addressee_prompt`` with ``{name}`` filled in: the names quoted and capitalised
+        ("Dot", "Dot" or "Aria")."""
+        locale = self.listening.locale
+        names = [f'"{_capitalised(name, locale)}"' for name in self.listening.names if name]
+        called = self.addressee_or.join(names) or self.addressee_unnamed
+        return self.addressee_prompt.replace("{name}", called)
+
+    def judge_turn(self, context: Sequence[tuple[str, str]], line: str) -> str:
+        """The judge's user turn: ``context`` as (``"user"`` or ``"assistant"``, text) pairs,
+        oldest first, and the new line."""
+        labels = dict(zip(("user", "assistant"), self.addressee_labels, strict=True))
+        lines = "\n".join(f"{labels.get(who, who)}: {text}" for who, text in context)
+        return self.addressee_frame.format(
+            context=lines or self.addressee_no_context, line=line.strip()
+        )
 
     def __post_init__(self) -> None:
         for field, placeholder in (
             ("work_started", "{request}"),
             ("work_status", "{status}"),
             ("heard_note", "{heard}"),
+            ("addressee_frame", "{context}"),
+            ("addressee_frame", "{line}"),
         ):
             if placeholder not in getattr(self, field):
                 raise ValueError(f"LiveCopy.{field} must contain {placeholder}")

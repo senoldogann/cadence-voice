@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -59,21 +60,42 @@ def test_words_after_the_opener() -> None:
 # --- the request and the reply -----------------------------------------------------------
 
 
-def test_the_request_holds_the_prompt_the_last_lines_and_a_two_value_schema() -> None:
-    context = [("user", f"line {n}") for n in range(6)]
-    body = addressee.judge_request("PROMPT", context, NAME_CALL)
+PROMPT_COPY = replace(voice_en.COPY, addressee_prompt="PROMPT")
+
+
+def test_the_request_holds_the_prompt_the_turn_and_a_two_value_schema() -> None:
+    body = addressee.judge_request("PROMPT", "TURN")
     assert body["systemInstruction"]["parts"][0]["text"] == "PROMPT"
-    text = body["contents"][0]["parts"][0]["text"]
-    assert "line 1" not in text
-    assert "line 2" in text
-    assert "line 5" in text
-    assert NAME_CALL in text
+    assert body["contents"][0]["parts"][0]["text"] == "TURN"
     config = body["generationConfig"]
     assert config["responseSchema"]["properties"]["to"]["enum"] == ["assistant", "other"]
     assert config["thinkingConfig"] == {"thinkingLevel": "minimal"}
-    assert (
-        "(nothing yet)" in addressee.judge_request("P", [], "x")["contents"][0]["parts"][0]["text"]
+
+
+def test_the_judges_turn_is_the_copys_frame_with_the_lines() -> None:
+    copy = replace(
+        voice_tr.COPY,
+        addressee_frame="Önce:\n{context}\nYeni: «{line}»",
+        addressee_no_context="(yok)",
+        addressee_labels=("kullanıcı", "asistan"),
     )
+    turn = copy.judge_turn([("user", "Merhaba."), ("assistant", "Buyrun.")], f" {NAME_CALL} ")
+    assert turn == f"Önce:\nkullanıcı: Merhaba.\nasistan: Buyrun.\nYeni: «{NAME_CALL}»"
+    assert copy.judge_turn([], "x") == "Önce:\n(yok)\nYeni: «x»"
+    for shipped in (voice_tr.COPY, voice_en.COPY):  # the shipped frame, from the copy
+        assert "(nothing yet)" in shipped.judge_turn([], "x")
+    with pytest.raises(ValueError, match="addressee_frame"):
+        replace(voice_en.COPY, addressee_frame="no line here: {context}")
+
+
+def test_the_judge_prompt_names_the_configured_assistant() -> None:
+    assert '"Dot"' in voice_tr.COPY.judge_prompt
+    assert "{name}" not in voice_tr.COPY.judge_prompt
+    renamed = replace(voice_tr.COPY, listening=replace(voice_tr.LISTENING, names=("irem",)))
+    assert '"İrem"' in renamed.judge_prompt  # capitalised the Turkish way
+    assert "Dot" not in renamed.judge_prompt
+    unnamed = replace(voice_tr.COPY, listening=replace(voice_tr.LISTENING, names=()))
+    assert "named the assistant" in unnamed.judge_prompt
 
 
 def reply(text: str) -> dict[str, Any]:
@@ -107,14 +129,15 @@ def test_the_judge_is_made_only_with_a_prompt_a_key_and_the_flag_on(
 ) -> None:
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("CADENCE_ADDRESSEE_JUDGE", raising=False)
-    assert addressee.make_judge("prompt") is None  # no key
-    assert addressee.make_judge("", "key") is None  # the copy has no prompt
-    assert isinstance(addressee.make_judge("prompt", "key"), GeminiAddresseeJudge)
+    no_prompt = replace(voice_en.COPY, addressee_prompt="")
+    assert addressee.make_judge(PROMPT_COPY) is None  # no key
+    assert addressee.make_judge(no_prompt, "key") is None  # the copy has no prompt
+    assert isinstance(addressee.make_judge(PROMPT_COPY, "key"), GeminiAddresseeJudge)
     monkeypatch.setenv("GEMINI_API_KEY", "key")
-    assert addressee.make_judge("prompt") is not None
+    assert addressee.make_judge(PROMPT_COPY) is not None
     for flag in ("off", "0", "no", "False"):
         monkeypatch.setenv("CADENCE_ADDRESSEE_JUDGE", flag)
-        assert addressee.make_judge("prompt") is None
+        assert addressee.make_judge(PROMPT_COPY) is None
 
 
 # --- the judge over HTTP (a local fake of Google's endpoint) ------------------------------
@@ -136,7 +159,7 @@ async def judge_against(
     await server.start_server()
     base = str(server.make_url("/v1beta/models/"))  # (make_url would escape the braces)
     monkeypatch.setattr(addressee, "JUDGE_URL", base + "{model}:generateContent")
-    return GeminiAddresseeJudge("PROMPT", "test-key", timeout_s=timeout_s), server, seen
+    return GeminiAddresseeJudge(PROMPT_COPY, "test-key", timeout_s=timeout_s), server, seen
 
 
 async def test_the_judge_posts_with_the_key_in_a_header(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -144,8 +167,9 @@ async def test_the_judge_posts_with_the_key_in_a_header(monkeypatch: pytest.Monk
         return web.json_response(reply('{"to": "other"}'))
 
     judge, server, seen = await judge_against(monkeypatch, other)
+    context = [("user", f"line {n}") for n in range(5)] + [("assistant", "Buyrun.")]
     try:
-        verdict = await judge.judge([("assistant", "Buyrun.")], NAME_CALL)
+        verdict = await judge.judge(context, NAME_CALL)
     finally:
         await judge.aclose()
         await judge.aclose()  # twice is harmless
@@ -156,6 +180,13 @@ async def test_the_judge_posts_with_the_key_in_a_header(monkeypatch: pytest.Monk
     assert seen[0]["key"] == "test-key"
     assert "test-key" not in json.dumps(seen[0]["body"])
     assert judge.calls == 1
+    body = seen[0]["body"]
+    assert body["systemInstruction"]["parts"][0]["text"] == "PROMPT"
+    text = body["contents"][0]["parts"][0]["text"]  # the last CONTEXT_LINES lines only
+    assert "line 1" not in text
+    assert "line 2" in text
+    assert "assistant: Buyrun." in text
+    assert NAME_CALL in text
 
 
 @pytest.mark.parametrize(
@@ -201,7 +232,7 @@ async def test_a_late_reply_is_a_timeout(monkeypatch: pytest.MonkeyPatch) -> Non
 
 async def test_a_connection_error_is_no_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(addressee, "JUDGE_URL", "http://127.0.0.1:9/{model}")  # nothing listens
-    judge = GeminiAddresseeJudge("PROMPT", "test-key", timeout_s=1.0)
+    judge = GeminiAddresseeJudge(PROMPT_COPY, "test-key", timeout_s=1.0)
     try:
         verdict = await judge.judge([], NAME_CALL)
     finally:
@@ -340,16 +371,183 @@ async def test_a_verdict_given_before_the_first_audio_is_waited_for_briefly() ->
     await conversation.aclose()
 
 
-async def test_the_judge_waits_for_words_after_the_opener_and_asks_once() -> None:
+async def test_the_judge_waits_for_words_after_the_opener_and_asks_again_as_the_line_grows() -> (
+    None
+):
     judge = FakeJudge("assistant")
-    conversation, _page = with_judge(judge)
+    conversation, _page = with_judge(judge)  # Google's turn-taking: no hand-over is seen
     await say(conversation, " Emir,")
     await say(conversation, " gel")
     assert judge.asked == []  # one word after "Emir,": too little to judge
-    await say(conversation, " bak, sen de")
-    await say(conversation, " makarna ister misin?")
+    for piece in [" bak, sen de", " makarna", " ister", " misin?"]:
+        await say(conversation, piece)
+        await asyncio.sleep(0)  # pieces come apart: each request goes out
+    assert [line for _, line in judge.asked] == [
+        "Emir, gel bak, sen de",
+        "Emir, gel bak, sen de makarna",
+        "Emir, gel bak, sen de makarna ister",
+    ]  # JUDGE_ASKS_MAX requests a line, no more
+    await conversation.aclose()
+
+
+async def test_a_verdict_on_part_of_the_line_never_drops_the_answer() -> None:
+    judge = FakeJudge("other")
+    conversation, page = with_judge(judge)
+    for piece in [" Emir,", " gel bak, sen de", " makarna", " ister", " misin?"]:
+        await say(conversation, piece)  # the last piece comes after the last request
     await asyncio.sleep(0)
+    await answer(conversation)
+    assert page.audio > 0
+    await conversation.aclose()
+
+
+class NamesDot(FakeJudge):
+    """ "assistant" when the line holds "Dot", "other" otherwise."""
+
+    async def judge(self, context: Sequence[tuple[str, str]], line: str) -> Verdict:
+        self.asked.append((list(context), line))
+        return Verdict("assistant" if "Dot" in line else "other", 1.0)
+
+
+@pytest.mark.parametrize("own_turns", [False, True])
+async def test_a_line_that_names_the_assistant_later_is_answered(own_turns: bool) -> None:
+    # "Emir, bir saniye bekle. Dot, saat kaç?": the first words alone read as for Emir
+    judge = FakeJudge("other")  # whatever the judge says
+    conversation, page = with_judge(judge)
+    conversation._own_turns = own_turns
+    conversation._turn_open = own_turns  # with Smart Turn: the user is still talking
+    for piece in [" Emir,", " bir saniye", " bekle."]:
+        await say(conversation, piece)
+    conversation._turn_open = False  # handed over; the rest of the transcript comes after
+    for piece in [" Dot,", " saat kaç?"]:
+        await say(conversation, piece)
+    await asyncio.sleep(0.01)
+    await answer(conversation)
+    assert page.audio > 0
+    assert [line for _, line in judge.asked] == ["Emir, bir saniye bekle."]  # not asked again
+    await conversation.aclose()
+
+
+async def test_a_sound_alike_of_the_name_later_in_the_line_is_answered() -> None:
+    judge = NamesDot(None)
+    conversation, page = with_judge(judge)
+    conversation._own_turns = conversation._turn_open = True
+    for piece in [" Emir,", " bir saniye", " bekle."]:
+        await say(conversation, piece)
+    await say(conversation, " Bat, saat kaç?")  # still talking: no new request yet
+    await asyncio.sleep(0)
+    assert [line for _, line in judge.asked] == ["Emir, bir saniye bekle."]
+    conversation._turn_open = False
+    conversation._maybe_judge(handed_over=True)  # what the hand-over in feed_mic calls
+    await asyncio.sleep(0.01)
+    # "Bat," at a sentence's start is "Dot" misheard: never dropped, and not asked about
+    assert [line for _, line in judge.asked] == ["Emir, bir saniye bekle."]
+    await answer(conversation)
+    assert page.audio > 0
+    await conversation.aclose()
+
+
+async def test_the_whole_line_is_judged_again_at_the_hand_over() -> None:
+    judge = FakeJudge("other")
+    conversation, page = with_judge(judge)
+    conversation._own_turns = conversation._turn_open = True
+    for piece in [" Emir,", " gel bak, sen de", " makarna ister misin?"]:
+        await say(conversation, piece)
+        await asyncio.sleep(0)
     assert [line for _, line in judge.asked] == ["Emir, gel bak, sen de"]
+    conversation._turn_open = False
+    conversation._maybe_judge(handed_over=True)
+    await asyncio.sleep(0.01)
+    assert [line for _, line in judge.asked] == ["Emir, gel bak, sen de", NAME_CALL]
+    await answer(conversation)
+    assert page.audio == 0  # the verdict on the whole line
+    await conversation.aclose()
+
+
+@pytest.mark.parametrize(
+    ("line", "named"),
+    [
+        ("Emir, bir saniye bekle. Dot, saat kaç?", True),
+        ("Emir, bekle, dot saat kaç?", True),  # the name itself, anywhere
+        ("Emir, bir saniye bekle. Bat, saat kaç?", True),  # a sound-alike where a call stands
+        (NAME_CALL, False),  # "bak" has the shape of "dot", but no call stands there
+        ("Emir, gel buraya gibi bir şey.", False),
+        ("Emir, gel. DOT, bak.", True),
+    ],
+)
+def test_a_line_names_the_assistant(line: str, named: bool) -> None:
+    assert addressee.names_assistant(line, ("dot",), "tr") is named
+
+
+async def done(conversation: GeminiLiveConversation) -> None:
+    await conversation._handle({"serverContent": {"turnComplete": True}})
+
+
+@pytest.mark.parametrize("own_turns", [False, True])
+async def test_a_late_transcript_while_dot_answers_never_mutes_the_next_line(
+    own_turns: bool,
+) -> None:
+    # Google sends the transcript of a line after Dot began answering it
+    judge = FakeJudge("other")
+    conversation, page = with_judge(judge)
+    conversation._own_turns = own_turns  # True: Smart Turn's mode, the turn handed over
+    await answer(conversation)  # the answer to "Emir, gel bak, ..." begins
+    await say(conversation, NAME_CALL)  # its transcript, late
+    await asyncio.sleep(0.01)
+    assert judge.asked == []  # that line is answered already: nothing to judge
+    await done(conversation)
+    before = page.audio
+    await say(conversation, "Saat kaç?")  # the next line, for Dot
+    await answer(conversation)
+    assert page.audio > before
+    assert conversation._history[0] == ("user", NAME_CALL)  # the late words closed their line
+    await conversation.aclose()
+
+
+async def test_a_verdict_is_forgotten_when_the_answer_ends() -> None:
+    judge = FakeJudge("other", delay_s=1.0)
+    conversation, _ = with_judge(judge)
+    await say(conversation, NAME_CALL)
+    await answer(conversation)  # late verdict: answered
+    assert conversation._speaking
+    conversation._judgement = asyncio.ensure_future(asyncio.sleep(0, Verdict("other", 1)))
+    await done(conversation)
+    assert conversation._judgement is None
+    await conversation.aclose()
+
+
+async def test_cutting_in_on_dot_closes_the_old_line_and_its_verdict() -> None:
+    # Smart Turn's mode: Dot answers, the late transcript of the old line comes in, then the user
+    # takes the floor with a line for Dot
+    from cadence.local.speech_gate import SpeechGate
+    from test_local_turn_end import window
+
+    windows = 6 + gemini_live.YIELD_CONFIRM_MS // 32 + 1
+    feed = iter([0.95] * windows + [0.1] * 11)
+    judge = FakeJudge("other")
+    page = Page()
+    conversation = GeminiLiveConversation(
+        page.send_bytes,
+        page.send_text,
+        speech_gate=SpeechGate(lambda _: next(feed)),
+        turn_judge=lambda _: 0.95,
+        addressee_judge=judge,
+    )
+    conversation._ws = FakeWs()
+    await answer(conversation)
+    await say(conversation, NAME_CALL)  # late, while Dot speaks
+    for index in range(windows):  # the user takes the floor
+        await conversation.feed_mic(window(index))
+    assert conversation._turn_open
+    assert conversation._heard == []  # the old line is closed
+    await say(conversation, " Saat kaç, biliyor musun?")
+    for index in range(11):  # Smart Turn: done
+        await conversation.feed_mic(window(index))
+    assert not conversation._turn_open
+    before = page.audio
+    await answer(conversation)
+    assert page.audio > before
+    assert judge.asked == []
     await conversation.aclose()
 
 

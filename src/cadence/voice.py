@@ -139,7 +139,7 @@ class VoiceAgent:
         if not self._addressee_made:
             self._addressee_made = True
             if self.addressee_judge:
-                self._addressee = addressee.make_judge(self.copy.addressee_prompt, self.api_key)
+                self._addressee = addressee.make_judge(self.copy, self.api_key)
             log.info(
                 "addressee judge: %s",
                 f"on ({addressee.JUDGE_MODEL})" if self._addressee else "off",

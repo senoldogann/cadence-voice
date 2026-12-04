@@ -161,7 +161,7 @@ async def main_async(rounds: int, timeline: bool) -> None:
     calls = limited = 0
     for lang, (voice, base, lines) in LINES.items():
         copy = dataclasses.replace(base, persona=ANSWER_ALL[lang])
-        real = addressee.GeminiAddresseeJudge(copy.addressee_prompt, os.environ["GEMINI_API_KEY"])
+        real = addressee.GeminiAddresseeJudge(copy, os.environ["GEMINI_API_KEY"])
         recorder = Recorder(real)
         judge = type("Judge", (), {"judge": recorder.judge_line, "aclose": real.aclose})()
         totals = {True: [0, 0], False: [0, 0]}  # judge on/off: [quiet answered, speak missed]

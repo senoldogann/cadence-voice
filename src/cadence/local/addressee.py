@@ -29,6 +29,8 @@ from typing import Any, Literal, Protocol
 
 import aiohttp
 
+from ..locales.live import LiveCopy
+
 log = logging.getLogger("cadence.local")
 
 #: Google's fastest free-tier text model on 2026-12-04: "a low-latency, cost-effective
@@ -104,18 +106,31 @@ def words_after_opener(line: str) -> int:
     return max(0, len(line.split()) - 1)
 
 
-def judge_request(prompt: str, context: Sequence[tuple[str, str]], line: str) -> dict[str, Any]:
-    """The ``generateContent`` body: the locale's prompt as the system instruction, the last
-    lines and the new one as the user turn, a JSON answer constrained to two values."""
-    lines = [f"{who}: {text}" for who, text in context[-CONTEXT_LINES:]] or ["(nothing yet)"]
-    text = (
-        "Conversation so far, oldest first:\n"
-        + "\n".join(lines)
-        + f'\n\nNew line from the user (speech transcript): "{line.strip()}"'
-    )
+_WORD = re.compile(r"[^\W\d_]+")
+# A word that opens a sentence (the line's start, or after . ! ?) and is followed by a comma:
+# the shape of a call ("..., bekle. Dot, saat kaç?").
+_SENTENCE_CALL = re.compile(r"(?:^|[.!?…])\W*?([^\W\d_]+)\s*,")
+
+
+def names_assistant(line: str, names: Sequence[str], locale: str = "en") -> bool:
+    """The line names the assistant somewhere: one of ``names`` as a word anywhere, or a
+    sound-alike of one (:func:`sounds_like`) where a call stands, at a sentence's start before a
+    comma. A sound-alike anywhere would be too wide: "bak" and "gibi" have the shape of "dot".
+    "Emir, bir saniye bekle. Dot, saat kaç?" names it, so no verdict on it drops the answer."""
+    said = line.replace("I", "ı").replace("İ", "i") if locale.startswith("tr") else line
+    said = said.lower()
+    if any(word in names for word in _WORD.findall(said)):
+        return True
+    return any(sounds_like(word, name) for word in _SENTENCE_CALL.findall(said) for name in names)
+
+
+def judge_request(prompt: str, user_turn: str) -> dict[str, Any]:
+    """The ``generateContent`` body: the locale's prompt as the system instruction, the turn
+    (``LiveCopy.judge_turn``: the last lines and the new one) as the user's, a JSON answer
+    constrained to two values."""
     return {
         "systemInstruction": {"parts": [{"text": prompt}]},
-        "contents": [{"role": "user", "parts": [{"text": text}]}],
+        "contents": [{"role": "user", "parts": [{"text": user_turn}]}],
         "generationConfig": {
             "temperature": 0,
             "maxOutputTokens": 32,
@@ -147,13 +162,14 @@ class GeminiAddresseeJudge:
 
     def __init__(
         self,
-        prompt: str,
+        copy: LiveCopy,
         api_key: str,
         *,
         model: str = JUDGE_MODEL,
         timeout_s: float = TIMEOUT_S,
     ) -> None:
-        self._prompt = prompt
+        self._copy = copy
+        self._prompt = copy.judge_prompt
         self._key = api_key
         self._url = JUDGE_URL.format(model=model)
         self._timeout = aiohttp.ClientTimeout(total=timeout_s)
@@ -169,7 +185,8 @@ class GeminiAddresseeJudge:
         if self._http is None:
             self._http = aiohttp.ClientSession()
         self.calls += 1
-        body = judge_request(self._prompt, context, line)
+        turn = self._copy.judge_turn(context[-CONTEXT_LINES:], line)
+        body = judge_request(self._prompt, turn)
         # the key goes in a header, never in the URL (aiohttp puts URLs in its errors)
         headers = {"x-goog-api-key": self._key}
         try:
@@ -205,13 +222,13 @@ def enabled() -> bool:
     return flag not in ("off", "0", "no", "false")
 
 
-def make_judge(prompt: str, api_key: str | None = None) -> GeminiAddresseeJudge | None:
-    """The judge for a copy's ``addressee_prompt``, or None: no prompt (the locale has none),
-    no key, or the flag is off."""
+def make_judge(copy: LiveCopy, api_key: str | None = None) -> GeminiAddresseeJudge | None:
+    """The judge for a copy with an ``addressee_prompt``, or None: no prompt (the locale has
+    none), no key, or the flag is off."""
     key = api_key or os.environ.get("GEMINI_API_KEY", "")
-    if not prompt or not key or not enabled():
+    if not copy.addressee_prompt or not key or not enabled():
         return None
-    return GeminiAddresseeJudge(prompt, key)
+    return GeminiAddresseeJudge(copy, key)
 
 
 async def wait_briefly(task: asyncio.Task[Verdict], hold_s: float) -> Verdict | None:
