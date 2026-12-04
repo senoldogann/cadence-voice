@@ -117,6 +117,12 @@ COPY = LiveCopy(
         'bir iş istenirse bunu şu an yapamadığını kısaca ve doğal söyle. "Bakıyorum", '
         '"kontrol ediyorum" deme, sonuç uydurma; sohbete devam et.'
     ),
+    work_waiting=(
+        "İş sürüyor, henüz yeni bir adım yok. Beklediğinizi kendi ağzınla, kısacık söyle.",
+        "Dot hâlâ çalışıyor. Az kaldığını tek kısa cümleyle, farklı sözlerle söyle.",
+        "Sonuç henüz gelmedi. Bir saniye daha sürdüğünü doğal ve kısa söyle, tekrar etme.",
+        "İş devam ediyor. Kullanıcıyı oyalamadan, kısa ve yeni bir cümleyle haber ver.",
+    ),
     demo_status=("Kaynakları tarıyor", "Bulduklarını karşılaştırıyor"),
     demo_result=(
         "Bu bir demo: gerçek bir arama yapılmadı. Kullanıcıya bunun sahte bir sonuç olduğunu, "

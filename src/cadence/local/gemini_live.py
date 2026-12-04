@@ -90,12 +90,16 @@ StatusSink = Callable[[str], Awaitable[None]]
 # work(request, on_status): the host's result; each status line it says while it works goes to
 # on_status, so the voice can tell the user what is happening instead of sitting silent.
 WorkHandler = Callable[[str, StatusSink | None], Awaitable[str]]
-# A status line becomes an intermediate tool response (willContinue) that makes the model say a
-# short sentence. Not sooner than this after the call or after the last one: a person waiting on
-# a task says what it is doing now and then, not on every step.
-STATUS_FIRST_S = 1.5
-STATUS_GAP_S = 4.5
-STATUS_SILENT_S = 3.5  # no status from Dot by then: one line that it is on the job
+# A progress line becomes an intermediate tool response (willContinue) that makes the model say a
+# short sentence. Lines are timed by Dot's silence, not by the clock: a line with news (the first
+# one, or Dot's newest status) once Dot has been quiet WORK_QUIET_S, a line with no news
+# (``LiveCopy.work_waiting``) once it has been quiet WORK_WAITING_S. The model takes ~0.5 s to
+# start speaking a line, so the longest silence is about WORK_QUIET_S + 0.5 s. Measured on
+# 2026-12-04 (cadence-bench tr-work, an 8 s task): the first line waiting 3.5 s on the clock left
+# 3.2 s of dead air.
+WORK_QUIET_S = float(os.environ.get("CADENCE_WORK_QUIET_S", "0.6"))
+WORK_WAITING_S = 2.5
+WORK_TICK_S = 0.1  # how often the quiet is checked
 
 
 def persona_text(copy: LiveCopy, with_work: bool) -> str:
@@ -574,44 +578,14 @@ class GeminiLiveConversation:
         session = self._session
         loop = asyncio.get_running_loop()
         started = loop.time()
-        last_status = [started - STATUS_GAP_S + STATUS_FIRST_S]  # first one 2 s in at the earliest
-        pending: list[str] = []  # the newest line Dot said that has not been told yet
-        later: list[asyncio.Task[None]] = []
-
-        async def tell() -> None:
-            last_status[0] = loop.time()
-            text = pending.pop()
-            pending.clear()
-            log.info("Dot status to the voice (%d characters)", len(text))
-            # A real line of Dot's, never an empty placeholder: an empty willContinue response
-            # makes the model open a turn with nothing to say and call the tool again.
-            status = self._copy.work_status.format(status=text)
-            await self._tool_response(call, session, {"status": status}, will_continue=True)
-
-        async def tell_when_due() -> None:
-            await asyncio.sleep(max(0.0, last_status[0] + STATUS_GAP_S - loop.time()))
-            later.clear()
-            if pending:
-                await tell()
+        news: list[str] = []  # Dot's newest status line, not told yet (the newest wins)
 
         async def on_status(text: str) -> None:
-            if not text.strip():
-                return
-            pending.append(text.strip())  # a line that comes too soon waits; the newest wins
-            if loop.time() - last_status[0] >= STATUS_GAP_S:
-                await tell()
-            elif not later:
-                later.append(asyncio.create_task(tell_when_due()))
-
-        async def first_word() -> None:
-            # Dot's first call can take seconds to start: say it is on it, with the request
-            # itself (a real line, never an empty placeholder).
-            await asyncio.sleep(STATUS_SILENT_S)
-            if last_status[0] < started and not pending:
-                await on_status(self._copy.work_started.format(request=request[:120]))
+            if text.strip():
+                news[:] = [text.strip()]
 
         await self._send_text(protocol.working(on=True))
-        opener = asyncio.create_task(first_word())
+        narrator = asyncio.create_task(self._narrate_work(call, session, request, news))
         try:
             if self._work is None:
                 raise RuntimeError("no Dot is wired")
@@ -622,13 +596,47 @@ class GeminiLiveConversation:
             log.warning("work failed: %s", type(error).__name__)
             answer = self._copy.work_failed
         finally:
-            opener.cancel()
-            for task in later:  # a line still waiting: the answer makes it stale
-                task.cancel()
+            narrator.cancel()  # a line still waiting: the answer makes it stale
             with contextlib.suppress(Exception):
                 await self._send_text(protocol.working(on=False))
         log.info("work answered after %.1f s", loop.time() - started)
         await self._tool_response(call, session, {"result": answer}, will_continue=False)
+
+    async def _narrate_work(
+        self, call: dict[str, Any], session: int, request: str, news: list[str]
+    ) -> None:
+        """While the host works: a progress line each time Dot has been quiet long enough.
+
+        Each is a real line (the request, Dot's own step, or a ``work_waiting`` line), never an
+        empty placeholder: an empty willContinue response makes the model open a turn with
+        nothing to say and call the tool again. Cancelled when the work answers."""
+        loop = asyncio.get_running_loop()
+        quiet_from = loop.time()  # the call itself: nothing said about it yet
+        told = waited = 0
+        spoken = True  # the last line was heard (a line the model has not begun is not piled on)
+        waiting = self._copy.work_waiting
+        while True:
+            await asyncio.sleep(WORK_TICK_S)
+            now = loop.time()
+            if self._dot_audible():
+                quiet_from, spoken = now, True
+                continue
+            quiet = now - quiet_from
+            if quiet < (WORK_QUIET_S if spoken else WORK_WAITING_S):
+                continue
+            if news:
+                status = self._copy.work_status.format(status=news.pop())
+            elif not told:
+                status = self._copy.work_started.format(request=request[:120])
+            elif waiting and quiet >= WORK_WAITING_S:
+                status = waiting[waited % len(waiting)]  # rotates: never the same twice in a row
+                waited += 1
+            else:
+                continue
+            told += 1
+            log.info("progress line %d to the voice after %.1f s of quiet", told, quiet)
+            await self._tool_response(call, session, {"status": status}, will_continue=True)
+            quiet_from, spoken = loop.time(), False  # the model needs a moment to start on it
 
     async def _tool_response(
         self,

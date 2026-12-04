@@ -62,6 +62,12 @@ COPY = LiveCopy(
         "(calendar, mail, files, search, current facts), say briefly and naturally that you cannot "
         "do it right now. Never say you are looking it up and never make a result up."
     ),
+    work_waiting=(
+        "Still running, no new step yet. Say briefly, in your own words, that you are waiting.",
+        "The task is still running. Say in one short, new sentence that it is nearly there.",
+        "No result yet. Say naturally that it takes a moment more; do not repeat yourself.",
+        "Still working. Give one short, fresh line so the user knows it goes on.",
+    ),
     demo_status=("Searching the sources", "Comparing what it found"),
     demo_result=(
         "This is a demo: no real lookup was done. Tell the user briefly that this is a made-up "

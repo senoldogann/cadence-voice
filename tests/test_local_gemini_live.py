@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import dataclasses
+import itertools
 import json
 from typing import Any
 
@@ -188,30 +190,41 @@ async def test_a_tool_call_hands_dots_answer_back_when_idle() -> None:
     assert response["response"] == {"result": "iki toplantı var", "scheduling": "WHEN_IDLE"}
 
 
-async def test_dots_status_lines_become_spoken_updates_while_it_works(
+def fast_work_lines(monkeypatch: pytest.MonkeyPatch, waiting_s: float = 10.0) -> None:
+    """Scaled down 20 times: a line after 50 ms of quiet, checked every 5 ms."""
+    monkeypatch.setattr(gemini_live, "WORK_TICK_S", 0.005)
+    monkeypatch.setattr(gemini_live, "WORK_QUIET_S", 0.05)
+    monkeypatch.setattr(gemini_live, "WORK_WAITING_S", waiting_s)
+
+
+def tool_responses(ws: FakeWs) -> list[dict[str, Any]]:
+    return [m["toolResponse"]["functionResponses"][0] for m in ws.sent]
+
+
+async def test_a_quiet_dot_gets_a_line_with_the_request_then_dots_newest_status(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Scaled down 100 times: first line 15 ms in at the earliest, then one per 45 ms.
-    monkeypatch.setattr(gemini_live, "STATUS_FIRST_S", 0.015)
-    monkeypatch.setattr(gemini_live, "STATUS_GAP_S", 0.045)
-    monkeypatch.setattr(gemini_live, "STATUS_SILENT_S", 10.0)
+    fast_work_lines(monkeypatch)
 
     async def ask_dot(_: str, on_status: Any = None) -> str:
-        await on_status("Gelen kutuna bakıyorum.")  # too early: waits, told at 15 ms
-        await asyncio.sleep(0.03)
-        await on_status("Son mesajları okuyorum.")  # too soon after: waits...
-        await on_status("Faturaya bakıyorum.")  # ...and the newer line replaces it
+        await asyncio.sleep(0.08)  # the request goes out as the first line at 50 ms
+        conversation._speaking = True  # Dot says it
+        await asyncio.sleep(0.02)
+        conversation._speaking = False
+        await on_status("Gelen kutuna bakıyorum.")
+        await on_status("Faturaya bakıyorum.")  # the newer line replaces it
         await on_status("   ")  # nothing to say
-        await asyncio.sleep(0.06)  # the waiting line is told at 60 ms
-        await on_status("Bir tane önemli görünüyor.")  # too soon; the answer makes it stale
+        await asyncio.sleep(0.15)  # told after 50 ms of quiet
+        await on_status("Bir tane önemli görünüyor.")  # too soon: the answer makes it stale
         return "bir fatura var"
 
     conversation, page, ws = bridge(ask_dot)
-    await conversation._handle({"toolCall": {"functionCalls": [{"id": "c5", "args": {}}]}})
+    call = {"id": "c5", "args": {"request": "maillerime bak"}}
+    await conversation._handle({"toolCall": {"functionCalls": [call]}})
     await asyncio.gather(*conversation._tasks)
-    responses = [m["toolResponse"]["functionResponses"][0] for m in ws.sent]
+    responses = tool_responses(ws)
     assert [r.get("willContinue", False) for r in responses] == [True, True, False]
-    assert "Gelen kutuna bakıyorum." in responses[0]["response"]["status"]
+    assert "maillerime bak" in responses[0]["response"]["status"]
     assert "Faturaya bakıyorum." in responses[1]["response"]["status"]
     assert all(r["response"]["scheduling"] == "WHEN_IDLE" for r in responses)
     assert all(r["id"] == "c5" for r in responses)
@@ -219,24 +232,57 @@ async def test_dots_status_lines_become_spoken_updates_while_it_works(
     assert page.events.count("working:") == 2  # on, then off
 
 
-async def test_a_quiet_dot_still_gets_one_line_that_it_is_on_the_job(
+async def test_a_line_the_model_has_not_begun_is_not_piled_on(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(gemini_live, "STATUS_SILENT_S", 0.01)  # 3.5 s in the real thing
-    monkeypatch.setattr(gemini_live, "STATUS_FIRST_S", 0.0)  # 2 s: before the silent line
+    fast_work_lines(monkeypatch, waiting_s=10.0)
 
     async def ask_dot(_: str, on_status: Any = None) -> str:
-        await asyncio.sleep(0.05)  # no status of its own
+        await asyncio.sleep(0.08)  # the first line went out at 50 ms; the model is still silent
+        await on_status("Takvimi açıyorum.")
+        await asyncio.sleep(0.15)  # news, but no new line until the last one was heard
         return "tamam"
 
     conversation, _, ws = bridge(ask_dot)
-    call = {"id": "c7", "args": {"request": "maillerime bak"}}
-    await conversation._handle({"toolCall": {"functionCalls": [call]}})
+    await conversation._handle({"toolCall": {"functionCalls": [{"id": "c6", "args": {}}]}})
     await asyncio.gather(*conversation._tasks)
-    responses = [m["toolResponse"]["functionResponses"][0] for m in ws.sent]
-    assert responses[0]["willContinue"] is True
-    assert "maillerime bak" in responses[0]["response"]["status"]
-    assert responses[1]["response"]["result"] == "tamam"
+    assert [r.get("willContinue", False) for r in tool_responses(ws)] == [True, False]
+
+
+async def test_no_progress_line_while_dot_is_audible(monkeypatch: pytest.MonkeyPatch) -> None:
+    fast_work_lines(monkeypatch, waiting_s=0.05)
+
+    async def ask_dot(_: str, on_status: Any = None) -> str:
+        await on_status("Takvimi açıyorum.")
+        await asyncio.sleep(0.2)
+        return "tamam"
+
+    conversation, _, ws = bridge(ask_dot)
+    conversation._speaking = True  # Dot talks the whole time: nothing to fill
+    await conversation._handle({"toolCall": {"functionCalls": [{"id": "c7", "args": {}}]}})
+    await asyncio.gather(*conversation._tasks)
+    assert [r["response"].get("result") for r in tool_responses(ws)] == ["tamam"]
+
+
+async def test_lines_with_no_news_rotate_and_wait_longer(monkeypatch: pytest.MonkeyPatch) -> None:
+    fast_work_lines(monkeypatch, waiting_s=0.1)
+
+    async def ask_dot(_: str, on_status: Any = None) -> str:
+        await asyncio.sleep(0.5)  # no status of its own
+        return "tamam"
+
+    page = Page()
+    copy = dataclasses.replace(voice_tr.COPY, work_waiting=("bir", "iki", "üç"))
+    conversation = GeminiLiveConversation(page.send_bytes, page.send_text, work=ask_dot, copy=copy)
+    ws = FakeWs()
+    conversation._ws = ws
+    await conversation._handle({"toolCall": {"functionCalls": [{"id": "c8", "args": {}}]}})
+    await asyncio.gather(*conversation._tasks)
+    lines = [r["response"].get("status") for r in tool_responses(ws)][:-1]
+    assert lines[0] == copy.work_started.format(request="")
+    assert 2 <= len(lines) - 1 <= 5  # one each 100 ms of quiet after the first line at 50 ms
+    assert lines[1:] == ["bir", "iki", "üç", "bir", "iki"][: len(lines) - 1]
+    assert all(a != b for a, b in itertools.pairwise(lines))
 
 
 async def test_the_page_hears_the_task_ended_even_when_dot_fails() -> None:

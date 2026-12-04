@@ -55,6 +55,10 @@ class LiveCopy:
     # Added to the persona when the host gives no ``work``: the tool is not declared then, so the
     # model must not promise to look things up.
     no_work: str = ""
+    # Progress lines with no news, for a long task whose host says nothing new for a while: the
+    # model says one in its own words. They rotate, so the same one never comes twice in a row
+    # (two at least, or none: then the model only speaks the host's own status lines).
+    work_waiting: tuple[str, ...] = ()
     # The demo's fake lookup (``cadence-voice --gemini --demo-work``): the progress lines it says
     # on the way and the made-up result it hands back. Empty: the copy has no demo.
     demo_status: tuple[str, ...] = ()
@@ -70,3 +74,5 @@ class LiveCopy:
                 raise ValueError(f"LiveCopy.{field} must contain {placeholder}")
         if not self.tool_name.isidentifier():
             raise ValueError("LiveCopy.tool_name must be a plain identifier")
+        if len(self.work_waiting) == 1:
+            raise ValueError("LiveCopy.work_waiting needs two lines at least, or none")
