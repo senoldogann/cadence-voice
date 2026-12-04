@@ -1,0 +1,265 @@
+{
+ "bench_version": 1,
+ "run": {
+  "date": "2026-12-05",
+  "model": "gemini-4-live",
+  "machine": "Darwin 25.6.0 arm64, Apple M4, 16 GB RAM, load 8.7",
+  "quick": false,
+  "reps": 3,
+  "scenes": [
+   "tr-barge-in",
+   "tr-work"
+  ],
+  "sessions": 6,
+  "minutes": 1.4,
+  "usage": {
+   "on": {
+    "sessions": 6,
+    "minutes": 1.4
+   }
+  }
+ },
+ "noises": {
+  "source": "K. J. Piczak, ESC: Dataset for Environmental Sound Classification, ACM Multimedia 2015. https://github.com/karolpiczak/ESC-50 (CC BY-NC 3.0; downloaded on first run, never bundled).",
+  "commit": "33c8ce9eb2cf0b1c2f8bcf322eb349b6be34dbb6"
+ },
+ "scores": {
+  "tr": {
+   "on": {
+    "false_cut_in": {
+     "n": 0,
+     "count": 0
+    },
+    "noise_held": {
+     "n": 0,
+     "count": 0
+    },
+    "midpause_cut_in_600": {
+     "n": 0,
+     "count": 0
+    },
+    "midpause_cut_in_1000": {
+     "n": 0,
+     "count": 0
+    },
+    "barge_in_duck_ms": {
+     "n": 3,
+     "p50": 181,
+     "p95": 181,
+     "missed": 0
+    },
+    "yield_resumed": {
+     "n": 0,
+     "count": 0
+    },
+    "side_talk_answered": {
+     "n": 0,
+     "count": 0
+    },
+    "agent_lines_unanswered": {
+     "n": 0,
+     "count": 0
+    },
+    "dead_air_ms": {
+     "n": 3,
+     "p50": 1620,
+     "p95": 2220,
+     "tool_not_called": 0
+    },
+    "dead_air_heard_ms": {
+     "n": 3,
+     "p50": 1620,
+     "p95": 2220
+    },
+    "reply_first_audio_ms": {
+     "n": 3,
+     "p50": 1004,
+     "p95": 1030
+    },
+    "reply_heard_ms": {
+     "n": 3,
+     "p50": 1019,
+     "p95": 1038
+    },
+    "listening_sound_ms": {
+     "n": 3,
+     "p50": 238,
+     "p95": 240
+    },
+    "_errors": {
+     "n": 0
+    }
+   }
+  }
+ },
+ "results": [
+  {
+   "scene": "tr-barge-in",
+   "kind": "barge_in",
+   "language": "tr",
+   "arm": "on",
+   "rep": 0,
+   "pause_ms": 0,
+   "cut_in": null,
+   "held": null,
+   "duck_ms": 162.2182090068236,
+   "resumed": null,
+   "dead_air_ms": null,
+   "dead_air_heard_ms": null,
+   "murmurs": null,
+   "dry_spells": 2,
+   "tool_called": null,
+   "lines": [],
+   "turns": [
+    {
+     "reply_ms": 974.2245840025134,
+     "sound_ms": 238.3749590080697,
+     "ack": true,
+     "heard_ms": 998.4064169984777
+    }
+   ],
+   "error": null,
+   "session_s": 14.505856499978108
+  },
+  {
+   "scene": "tr-barge-in",
+   "kind": "barge_in",
+   "language": "tr",
+   "arm": "on",
+   "rep": 1,
+   "pause_ms": 0,
+   "cut_in": null,
+   "held": null,
+   "duck_ms": 181.10112499562092,
+   "resumed": null,
+   "dead_air_ms": null,
+   "dead_air_heard_ms": null,
+   "murmurs": null,
+   "dry_spells": 1,
+   "tool_called": null,
+   "lines": [],
+   "turns": [
+    {
+     "reply_ms": 1030.0045410112944,
+     "sound_ms": 219.96941600809805,
+     "ack": true,
+     "heard_ms": 1038.1311250093859
+    }
+   ],
+   "error": null,
+   "session_s": 14.439527042006375
+  },
+  {
+   "scene": "tr-barge-in",
+   "kind": "barge_in",
+   "language": "tr",
+   "arm": "on",
+   "rep": 2,
+   "pause_ms": 0,
+   "cut_in": null,
+   "held": null,
+   "duck_ms": 181.36800001957454,
+   "resumed": null,
+   "dead_air_ms": null,
+   "dead_air_heard_ms": null,
+   "murmurs": null,
+   "dry_spells": 1,
+   "tool_called": null,
+   "lines": [],
+   "turns": [
+    {
+     "reply_ms": 1003.9037090027705,
+     "sound_ms": 240.44616697938181,
+     "ack": true,
+     "heard_ms": 1019.3788750038948
+    }
+   ],
+   "error": null,
+   "session_s": 14.28198841700214
+  },
+  {
+   "scene": "tr-work",
+   "kind": "work",
+   "language": "tr",
+   "arm": "on",
+   "rep": 0,
+   "pause_ms": 0,
+   "cut_in": null,
+   "held": null,
+   "duck_ms": null,
+   "resumed": null,
+   "dead_air_ms": 2220.0,
+   "dead_air_heard_ms": 2220.0,
+   "murmurs": 1,
+   "dry_spells": 0,
+   "tool_called": true,
+   "lines": [],
+   "turns": [
+    {
+     "reply_ms": 2282.978416973492,
+     "sound_ms": 2300.010291975923,
+     "ack": false,
+     "heard_ms": 2998.510457982775
+    }
+   ],
+   "error": null,
+   "session_s": 14.991853667015675
+  },
+  {
+   "scene": "tr-work",
+   "kind": "work",
+   "language": "tr",
+   "arm": "on",
+   "rep": 1,
+   "pause_ms": 0,
+   "cut_in": null,
+   "held": null,
+   "duck_ms": null,
+   "resumed": null,
+   "dead_air_ms": 1620.0,
+   "dead_air_heard_ms": 1620.0,
+   "murmurs": 1,
+   "dry_spells": 0,
+   "tool_called": true,
+   "lines": [],
+   "turns": [
+    {
+     "reply_ms": 2234.3487909820396,
+     "sound_ms": 2238.8017080083955,
+     "ack": false,
+     "heard_ms": 3000.024457986001
+    }
+   ],
+   "error": null,
+   "session_s": 14.060353290988132
+  },
+  {
+   "scene": "tr-work",
+   "kind": "work",
+   "language": "tr",
+   "arm": "on",
+   "rep": 2,
+   "pause_ms": 0,
+   "cut_in": null,
+   "held": null,
+   "duck_ms": null,
+   "resumed": null,
+   "dead_air_ms": 1460.0,
+   "dead_air_heard_ms": 1460.0,
+   "murmurs": 0,
+   "dry_spells": 0,
+   "tool_called": true,
+   "lines": [],
+   "turns": [
+    {
+     "reply_ms": 2180.1097090065014,
+     "sound_ms": 2198.3386669890024,
+     "ack": false,
+     "heard_ms": 2198.3386669890024
+    }
+   ],
+   "error": null,
+   "session_s": 14.231505417003063
+  }
+ ]
+}

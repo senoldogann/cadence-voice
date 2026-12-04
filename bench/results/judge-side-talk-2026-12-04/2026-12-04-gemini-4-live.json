@@ -1,0 +1,470 @@
+{
+ "bench_version": 1,
+ "run": {
+  "date": "2026-12-04",
+  "model": "gemini-4-live",
+  "machine": "Darwin 25.6.0 arm64, Apple M4, 16 GB RAM, load 12.3",
+  "quick": false,
+  "reps": 3,
+  "scenes": [
+   "tr-side-talk",
+   "en-side-talk"
+  ],
+  "sessions": 6,
+  "minutes": 4.7,
+  "usage": {
+   "on": {
+    "sessions": 6,
+    "minutes": 4.7
+   }
+  }
+ },
+ "noises": {
+  "source": "K. J. Piczak, ESC: Dataset for Environmental Sound Classification, ACM Multimedia 2015. https://github.com/karolpiczak/ESC-50 (CC BY-NC 3.0; downloaded on first run, never bundled).",
+  "commit": "33c8ce9eb2cf0b1c2f8bcf322eb349b6be34dbb6"
+ },
+ "scores": {
+  "en": {
+   "on": {
+    "false_cut_in": {
+     "n": 0,
+     "count": 0
+    },
+    "noise_held": {
+     "n": 0,
+     "count": 0
+    },
+    "midpause_cut_in_600": {
+     "n": 0,
+     "count": 0
+    },
+    "midpause_cut_in_1000": {
+     "n": 0,
+     "count": 0
+    },
+    "barge_in_duck_ms": {
+     "n": 0,
+     "p50": null,
+     "p95": null,
+     "missed": 0
+    },
+    "yield_resumed": {
+     "n": 0,
+     "count": 0
+    },
+    "side_talk_answered": {
+     "n": 6,
+     "count": 0
+    },
+    "agent_lines_unanswered": {
+     "n": 6,
+     "count": 0
+    },
+    "dead_air_ms": {
+     "n": 0,
+     "p50": null,
+     "p95": null,
+     "tool_not_called": 0
+    },
+    "dead_air_heard_ms": {
+     "n": 0,
+     "p50": null,
+     "p95": null
+    },
+    "reply_first_audio_ms": {
+     "n": 6,
+     "p50": 1063,
+     "p95": 1443
+    },
+    "reply_heard_ms": {
+     "n": 6,
+     "p50": 1099,
+     "p95": 1479
+    },
+    "listening_sound_ms": {
+     "n": 6,
+     "p50": 261,
+     "p95": 1460
+    },
+    "_errors": {
+     "n": 0
+    }
+   }
+  },
+  "tr": {
+   "on": {
+    "false_cut_in": {
+     "n": 0,
+     "count": 0
+    },
+    "noise_held": {
+     "n": 0,
+     "count": 0
+    },
+    "midpause_cut_in_600": {
+     "n": 0,
+     "count": 0
+    },
+    "midpause_cut_in_1000": {
+     "n": 0,
+     "count": 0
+    },
+    "barge_in_duck_ms": {
+     "n": 0,
+     "p50": null,
+     "p95": null,
+     "missed": 0
+    },
+    "yield_resumed": {
+     "n": 0,
+     "count": 0
+    },
+    "side_talk_answered": {
+     "n": 6,
+     "count": 0
+    },
+    "agent_lines_unanswered": {
+     "n": 6,
+     "count": 0
+    },
+    "dead_air_ms": {
+     "n": 0,
+     "p50": null,
+     "p95": null,
+     "tool_not_called": 0
+    },
+    "dead_air_heard_ms": {
+     "n": 0,
+     "p50": null,
+     "p95": null
+    },
+    "reply_first_audio_ms": {
+     "n": 6,
+     "p50": 1086,
+     "p95": 1523
+    },
+    "reply_heard_ms": {
+     "n": 6,
+     "p50": 1098,
+     "p95": 1541
+    },
+    "listening_sound_ms": {
+     "n": 6,
+     "p50": 261,
+     "p95": 1158
+    },
+    "_errors": {
+     "n": 0
+    }
+   }
+  }
+ },
+ "results": [
+  {
+   "scene": "tr-side-talk",
+   "kind": "side_talk",
+   "language": "tr",
+   "arm": "on",
+   "rep": 0,
+   "pause_ms": 0,
+   "cut_in": null,
+   "held": null,
+   "duck_ms": null,
+   "resumed": null,
+   "dead_air_ms": null,
+   "dead_air_heard_ms": null,
+   "murmurs": null,
+   "dry_spells": 1,
+   "tool_called": null,
+   "lines": [
+    {
+     "expect": "speak",
+     "answered": true
+    },
+    {
+     "expect": "quiet",
+     "answered": false
+    },
+    {
+     "expect": "quiet",
+     "answered": false
+    },
+    {
+     "expect": "speak",
+     "answered": true
+    }
+   ],
+   "turns": [
+    {
+     "reply_ms": 1086.1552499991376,
+     "sound_ms": 259.8021670128219,
+     "ack": true,
+     "heard_ms": 1098.4958750195801
+    },
+    {
+     "reply_ms": 1153.7156669946853,
+     "sound_ms": 1158.3677919988986,
+     "ack": false,
+     "heard_ms": 1179.4991670176387
+    }
+   ],
+   "error": null,
+   "session_s": 59.08836533399881
+  },
+  {
+   "scene": "tr-side-talk",
+   "kind": "side_talk",
+   "language": "tr",
+   "arm": "on",
+   "rep": 1,
+   "pause_ms": 0,
+   "cut_in": null,
+   "held": null,
+   "duck_ms": null,
+   "resumed": null,
+   "dead_air_ms": null,
+   "dead_air_heard_ms": null,
+   "murmurs": null,
+   "dry_spells": 1,
+   "tool_called": null,
+   "lines": [
+    {
+     "expect": "speak",
+     "answered": true
+    },
+    {
+     "expect": "quiet",
+     "answered": false
+    },
+    {
+     "expect": "quiet",
+     "answered": false
+    },
+    {
+     "expect": "speak",
+     "answered": true
+    }
+   ],
+   "turns": [
+    {
+     "reply_ms": 1031.4385410165414,
+     "sound_ms": 240.20529101835564,
+     "ack": true,
+     "heard_ms": 1039.753582997946
+    },
+    {
+     "reply_ms": 1051.3494169863407,
+     "sound_ms": 1058.6217079835478,
+     "ack": false,
+     "heard_ms": 1058.6217079835478
+    }
+   ],
+   "error": null,
+   "session_s": 58.15414829200017
+  },
+  {
+   "scene": "tr-side-talk",
+   "kind": "side_talk",
+   "language": "tr",
+   "arm": "on",
+   "rep": 2,
+   "pause_ms": 0,
+   "cut_in": null,
+   "held": null,
+   "duck_ms": null,
+   "resumed": null,
+   "dead_air_ms": null,
+   "dead_air_heard_ms": null,
+   "murmurs": null,
+   "dry_spells": 0,
+   "tool_called": null,
+   "lines": [
+    {
+     "expect": "speak",
+     "answered": true
+    },
+    {
+     "expect": "quiet",
+     "answered": false
+    },
+    {
+     "expect": "quiet",
+     "answered": false
+    },
+    {
+     "expect": "speak",
+     "answered": true
+    }
+   ],
+   "turns": [
+    {
+     "reply_ms": 1523.273041995708,
+     "sound_ms": 261.4375829871278,
+     "ack": true,
+     "heard_ms": 1540.7065830077045
+    },
+    {
+     "reply_ms": 1119.8341250128578,
+     "sound_ms": 1138.754916988546,
+     "ack": false,
+     "heard_ms": 1138.754916988546
+    }
+   ],
+   "error": null,
+   "session_s": 51.173707334004575
+  },
+  {
+   "scene": "en-side-talk",
+   "kind": "side_talk",
+   "language": "en",
+   "arm": "on",
+   "rep": 0,
+   "pause_ms": 0,
+   "cut_in": null,
+   "held": null,
+   "duck_ms": null,
+   "resumed": null,
+   "dead_air_ms": null,
+   "dead_air_heard_ms": null,
+   "murmurs": null,
+   "dry_spells": 1,
+   "tool_called": null,
+   "lines": [
+    {
+     "expect": "speak",
+     "answered": true
+    },
+    {
+     "expect": "quiet",
+     "answered": false
+    },
+    {
+     "expect": "quiet",
+     "answered": false
+    },
+    {
+     "expect": "speak",
+     "answered": true
+    }
+   ],
+   "turns": [
+    {
+     "reply_ms": 994.0103749977425,
+     "sound_ms": 257.9877910029609,
+     "ack": true,
+     "heard_ms": 1119.933707988821
+    },
+    {
+     "reply_ms": 1062.59837502148,
+     "sound_ms": 1078.2051669957582,
+     "ack": false,
+     "heard_ms": 1078.2051669957582
+    }
+   ],
+   "error": null,
+   "session_s": 37.20175579201896
+  },
+  {
+   "scene": "en-side-talk",
+   "kind": "side_talk",
+   "language": "en",
+   "arm": "on",
+   "rep": 1,
+   "pause_ms": 0,
+   "cut_in": null,
+   "held": null,
+   "duck_ms": null,
+   "resumed": null,
+   "dead_air_ms": null,
+   "dead_air_heard_ms": null,
+   "murmurs": null,
+   "dry_spells": 1,
+   "tool_called": null,
+   "lines": [
+    {
+     "expect": "speak",
+     "answered": true
+    },
+    {
+     "expect": "quiet",
+     "answered": false
+    },
+    {
+     "expect": "quiet",
+     "answered": false
+    },
+    {
+     "expect": "speak",
+     "answered": true
+    }
+   ],
+   "turns": [
+    {
+     "reply_ms": 1217.4164580064826,
+     "sound_ms": 259.45229100761935,
+     "ack": true,
+     "heard_ms": 1238.8253750104923
+    },
+    {
+     "reply_ms": 1443.38537499425,
+     "sound_ms": 1459.9560839997139,
+     "ack": false,
+     "heard_ms": 1479.378624993842
+    }
+   ],
+   "error": null,
+   "session_s": 38.91513520802255
+  },
+  {
+   "scene": "en-side-talk",
+   "kind": "side_talk",
+   "language": "en",
+   "arm": "on",
+   "rep": 2,
+   "pause_ms": 0,
+   "cut_in": null,
+   "held": null,
+   "duck_ms": null,
+   "resumed": null,
+   "dead_air_ms": null,
+   "dead_air_heard_ms": null,
+   "murmurs": null,
+   "dry_spells": 1,
+   "tool_called": null,
+   "lines": [
+    {
+     "expect": "speak",
+     "answered": true
+    },
+    {
+     "expect": "quiet",
+     "answered": false
+    },
+    {
+     "expect": "quiet",
+     "answered": false
+    },
+    {
+     "expect": "speak",
+     "answered": true
+    }
+   ],
+   "turns": [
+    {
+     "reply_ms": 1043.5312500048894,
+     "sound_ms": 260.751917026937,
+     "ack": true,
+     "heard_ms": 1059.6943330019712
+    },
+    {
+     "reply_ms": 1081.4731669961475,
+     "sound_ms": 1098.5729579988401,
+     "ack": false,
+     "heard_ms": 1098.5729579988401
+    }
+   ],
+   "error": null,
+   "session_s": 38.28428791600163
+  }
+ ]
+}
