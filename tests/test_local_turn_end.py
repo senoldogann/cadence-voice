@@ -56,6 +56,49 @@ def test_speaking_again_earns_a_new_judgement() -> None:
     assert turn.needs_judgement(160)
 
 
+def two_checks(scores: list[float]) -> TurnTaker:
+    feed = iter(scores)
+    return TurnTaker(lambda _: next(feed), check_ms=320, early_ms=200, fallback_ms=1200)
+
+
+def test_a_sure_call_ends_the_turn_at_the_early_check() -> None:
+    turn = two_checks([0.95])
+    turn.add([b"\0\0" * 1600])
+    assert not turn.needs_judgement(128)
+    assert turn.needs_judgement(160)  # 200 ms less the lead
+    assert not turn.decide(160, turn.judge()).end
+    verdict = turn.decide(192, None)
+    assert not verdict.end
+    verdict = turn.decide(224, None)
+    assert verdict.end
+    assert verdict.reason == "smart"
+    assert verdict.probability == 0.95
+
+
+def test_a_likely_call_waits_for_the_second_check() -> None:
+    turn = two_checks([0.7, 0.6])  # under the early bar, over the model's own
+    turn.add([b"\0\0" * 1600])
+    assert turn.needs_judgement(160)
+    assert not turn.decide(160, turn.judge()).end
+    assert not turn.decide(224, None).end  # 0.7 is not sure enough to end early
+    assert not turn.needs_judgement(224)
+    assert turn.needs_judgement(256)  # judged again, with more of the pause
+    assert not turn.decide(256, turn.judge()).end
+    assert turn.decide(320, None).end
+    assert not turn.needs_judgement(352)  # two judgements per pause, no more
+
+
+def test_an_unfinished_call_at_both_checks_waits_for_the_fallback() -> None:
+    turn = two_checks([0.2, 0.3, 0.95])
+    turn.add([b"\0\0" * 1600])
+    turn.decide(160, turn.judge())
+    turn.decide(256, turn.judge())
+    assert not turn.decide(640, None).end
+    assert turn.decide(1216, None).reason == "silence"
+    assert not turn.needs_judgement(0)  # the user goes on: the next pause starts over
+    assert turn.needs_judgement(160)
+
+
 def test_the_judge_hears_at_most_the_last_8_seconds() -> None:
     calls: list[int] = []
     turn = taker(0.9, calls=calls)
@@ -149,8 +192,9 @@ async def test_going_on_after_a_pause_taken_for_the_end_opens_the_turn_again() -
         "activityEnd",
     ]
     # the rest of the sentence reaches Google from its first voiced window, not the 4th
-    # (voice is back at window 17; the gate's rule is met at window 20)
-    assert first_audio_after(ws, 2) in (window(16), window(17))
+    # (voice is back at window 17; the gate's rule is met at window 20; the turn ended at the
+    # early check, so the held windows reach back to the quiet just before the voice)
+    assert first_audio_after(ws, 2) in [window(i) for i in range(13, 18)]
 
 
 async def test_a_blip_after_the_hand_over_does_not_open_a_turn() -> None:

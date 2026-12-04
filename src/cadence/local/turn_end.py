@@ -9,10 +9,11 @@ and says whether the speaker is done. The bridge then ends the turn itself (Gemi
 ``automaticActivityDetection.disabled`` and ``activityStart`` / ``activityEnd``):
 
 - the last 8 s of the turn are judged (about 45 ms on this Mac) just before the quiet reaches
-  ``CHECK_MS``;
-- complete: the turn ends at ``CHECK_MS``;
+  ``EARLY_CHECK_MS`` (200 ms), and again just before ``CHECK_MS`` (320 ms);
+- sure (P >= ``EARLY_THRESHOLD``, 0.9) at the first: the turn ends at ``EARLY_CHECK_MS``;
+  complete (P >= 0.5) at the second: it ends at ``CHECK_MS``;
 - not complete: the turn stays open; it ends after ``FALLBACK_MS`` of quiet if nothing follows,
-  and a new judgement is made at the next pause if the user goes on.
+  and new judgements are made at the next pause if the user goes on.
 
 Measured on 2026-12-04 (logs in ``local/results/``): even an instant hand-over answers only
 ~100 ms sooner than Google's detector (``probe_manual_turn``: p50 930 / 860 ms against 1055 /
@@ -85,9 +86,14 @@ MAX_SAMPLES = 8 * SAMPLE_RATE  # the model hears the last 8 s
 # drop an answer it has begun when a new activityStart follows (measured 2026-12-04: at 160 ms
 # 7 of 8 comma sentences were answered half-way).
 CHECK_MS = int(os.environ.get("CADENCE_TURN_CHECK_MS", "320"))
+THRESHOLD = 0.5  # the model's own cut: probability that the turn is complete
+# A sure call ends the turn sooner: P at least EARLY_THRESHOLD after EARLY_CHECK_MS of quiet (the
+# comma's P 0.89 above stays under it and waits for CHECK_MS). EARLY_CHECK_MS >= CHECK_MS turns
+# the early check off.
+EARLY_CHECK_MS = int(os.environ.get("CADENCE_TURN_EARLY_MS", "200"))
+EARLY_THRESHOLD = 0.9
 JUDGE_LEAD_MS = 64  # the model's ~45 ms run, done before the pause is long enough to end on
 FALLBACK_MS = int(os.environ.get("CADENCE_TURN_FALLBACK_MS", "1200"))
-THRESHOLD = 0.5  # the model's own cut: probability that the turn is complete
 
 Judge = Callable[[np.ndarray], float]  # float32 samples in [-1, 1] -> P(turn complete)
 
@@ -103,19 +109,27 @@ class TurnTaker:
     """Collects one user turn and decides, at each pause, whether it is over."""
 
     def __init__(
-        self, judge: Judge, *, check_ms: int = CHECK_MS, fallback_ms: int = FALLBACK_MS
+        self,
+        judge: Judge,
+        *,
+        check_ms: int = CHECK_MS,
+        fallback_ms: int = FALLBACK_MS,
+        early_ms: int = EARLY_CHECK_MS,
     ) -> None:
         self._judge = judge
-        self._check_ms = check_ms
         self._fallback_ms = fallback_ms
+        # (quiet ms, threshold) of each judgement a pause gets, in order
+        self._checks = [(check_ms, THRESHOLD)]
+        if early_ms < check_ms:
+            self._checks.insert(0, (early_ms, EARLY_THRESHOLD))
         self._audio = bytearray()
-        self._judged = False  # this pause was judged already
-        self._pause_probability: float | None = None  # the judgement of this pause
+        self._judged = 0  # judgements made in this pause
+        self._pause_probability: float | None = None  # the latest judgement of this pause
         self.last_probability: float | None = None
 
     def start(self, audio: list[bytes]) -> None:
         self._audio = bytearray(b"".join(audio))
-        self._judged = False
+        self._judged = 0
         self._pause_probability = None
         self.last_probability = None
 
@@ -127,10 +141,12 @@ class TurnTaker:
 
     def needs_judgement(self, quiet_ms: int) -> bool:
         if quiet_ms == 0:
-            # the user goes on: the next pause gets its own judgement
-            self._judged, self._pause_probability = False, None
-        # judged a little early, so the verdict is ready when the pause reaches check_ms
-        return quiet_ms >= self._check_ms - JUDGE_LEAD_MS and not self._judged
+            # the user goes on: the next pause gets its own judgements
+            self._judged, self._pause_probability = 0, None
+        if self._judged >= len(self._checks):
+            return False
+        # judged a little early, so the verdict is ready when the pause reaches the check
+        return quiet_ms >= self._checks[self._judged][0] - JUDGE_LEAD_MS
 
     def judge(self) -> float:
         """The model's call on the turn so far (blocking, ~45 ms: run it off the event loop)."""
@@ -141,10 +157,11 @@ class TurnTaker:
     def decide(self, quiet_ms: int, probability: float | None) -> Verdict:
         """``probability`` is the judgement just made for this pause, or None."""
         if probability is not None:
-            self._judged, self._pause_probability = True, probability
-        done = self._pause_probability is not None and self._pause_probability >= THRESHOLD
-        if done and quiet_ms >= self._check_ms:
-            return Verdict(True, "smart", self._pause_probability)
+            self._judged, self._pause_probability = self._judged + 1, probability
+        if self._pause_probability is not None:
+            check_ms, threshold = self._checks[self._judged - 1]
+            if self._pause_probability >= threshold and quiet_ms >= check_ms:
+                return Verdict(True, "smart", self._pause_probability)
         if quiet_ms >= self._fallback_ms:
             return Verdict(True, "silence", self.last_probability)
         return Verdict(False, probability=probability)
