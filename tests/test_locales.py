@@ -218,3 +218,30 @@ def test_custom_locale_can_be_registered(monkeypatch):
     register_locale(german)
     assert get_locale("de") is german
     assert "de" in available_locales()
+
+
+@pytest.mark.parametrize(
+    ("line", "other"),
+    [
+        ("Oğlum, ayakkabılarını giy, okula geç kalıyoruz.", True),
+        ("  KIZIM gel buraya", True),
+        ("Canım, makarna ister misin?", True),
+        ("Canım sıkılıyor bugün.", False),  # a word of endearment that is not a call
+        ("Oğlum Dot'a sor bakalım.", False),  # names the assistant
+        ("Bana yarın için bir liste önerir misin?", False),
+        ("Annemi aradım dün.", False),  # "anne" only as a whole word
+        ("", False),
+    ],
+)
+def test_a_line_calling_someone_else_is_told_apart(line: str, other: bool) -> None:
+    from cadence.locales import voice_en, voice_tr
+
+    assert voice_tr.LISTENING.calls_someone_else(line) is other
+    assert voice_en.LISTENING.calls_someone_else(line) is False  # no rule in that copy
+
+
+def test_a_single_waiting_line_is_refused() -> None:
+    from cadence.locales import voice_tr
+
+    with pytest.raises(ValueError, match="work_waiting"):
+        dataclasses.replace(voice_tr.COPY, work_waiting=("tek",))

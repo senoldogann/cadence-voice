@@ -8,6 +8,8 @@ browser client (REVIEW.md rule 2).
 
 from __future__ import annotations
 
+import functools
+import re
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -30,6 +32,26 @@ class Listening:
 
     def as_message(self) -> dict[str, Any]:
         return asdict(self)
+
+    def calls_someone_else(self, text: str) -> bool:
+        """The line opens by calling someone else (``calls_other``) and never names the
+        assistant: it is not for the assistant. The page's own rule, read on the server."""
+        if not self.calls_other:
+            return False
+        line = text.strip()
+        if self.locale.startswith("tr"):  # Turkish dotted and dotless i
+            line = line.replace("I", "ı").replace("İ", "i")
+        line = re.sub(r"^\W+", "", line.lower())
+        if any(name in re.findall(r"\w+", line) for name in self.names):
+            return False
+        return _python_pattern(self.calls_other).search(line) is not None
+
+
+@functools.lru_cache(maxsize=8)
+def _python_pattern(javascript: str) -> re.Pattern[str]:
+    """The client's JavaScript pattern for Python's ``re``: ``\\p{L}`` (a letter) has no
+    equivalent there, ``[^\\W\\d_]`` is the same set."""
+    return re.compile(javascript.replace("\\p{L}", "[^\\W\\d_]"))
 
 
 NO_LISTENING_RULES = Listening(

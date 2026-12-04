@@ -5,7 +5,8 @@ What "Cadence off" means, so the difference in the scorecard is Cadence's alone:
 - Google's own turn detection with its default settings (no ``realtimeInputConfig``);
 - no speech gate: every microphone frame goes to Google, coughs and clicks too;
 - no listening sounds (the page is never told to load any) and no ``resume`` after a "hı hı";
-- a stock persona: no system instruction at all;
+- a stock persona: no system instruction at all, and no rule that drops an answer to a line
+  calling someone else ("Oğlum, ...");
 - the same tool, answered when the work is done, with no progress lines and no context note
   after an interruption.
 
@@ -31,6 +32,8 @@ log = logging.getLogger("cadence.bench")
 
 class BareGeminiLive(GeminiLiveConversation):
     """``GeminiLiveConversation`` with Cadence taken out (see the module's docstring)."""
+
+    QUIET_FOR_OTHERS = False  # no addressee rule: the model alone decides whom a line is for
 
     def _setup(self) -> dict[str, Any]:
         generation: dict[str, Any] = {"responseModalities": ["AUDIO"]}

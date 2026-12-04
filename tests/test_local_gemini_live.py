@@ -455,3 +455,22 @@ async def test_closing_waits_for_a_task_in_flight() -> None:
     await asyncio.sleep(0)
     await conversation.aclose()
     assert finished == ["cleaned up"]
+
+
+@pytest.mark.parametrize("bare", [False, True])
+async def test_an_answer_to_a_line_calling_someone_else_is_dropped(bare: bool) -> None:
+    from cadence.bench.baseline import BareGeminiLive
+
+    page = Page()
+    kind = BareGeminiLive if bare else GeminiLiveConversation
+    conversation = kind(page.send_bytes, page.send_text)
+    conversation._ws = FakeWs()
+    words = {"inputTranscription": {"text": "Oğlum, ayakkabılarını giy."}}
+    await conversation._handle({"serverContent": words})
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [audio()]}}})
+    assert (page.audio == 0) is not bare  # the bench's bare arm has no such rule
+    await conversation._handle({"serverContent": {"turnComplete": True}})
+    await conversation._handle({"serverContent": {"inputTranscription": {"text": "Dot, bak."}}})
+    page.audio = 0
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [audio()]}}})
+    assert page.audio > 0  # the next line, for Dot, is answered

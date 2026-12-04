@@ -64,7 +64,9 @@ YIELD_CONFIRM_MS = 600
 YIELD_DISMISS_MS = 300
 YIELD_MAX_MS = 2000
 PAGE_BUSY_S = 0.3  # the page reported playing this recently: Dot is still audible
-# "low" is the least the Live API takes ("minimal" is refused); "" leaves Google's default.
+# "" leaves Google's default, which its Live API thinking page gives as the low-latency choice for
+# gemini-4-live ("omit thinking_level or set MINIMAL"). Checked 2026-12-04: a setup with MINIMAL,
+# minimal or LOW is accepted (an earlier note here said MINIMAL was refused; no longer so).
 # Measured 2026-12-03 (8 turns x 2 runs each): default p50 949 / 1035 ms, low 1104 / 1007 ms,
 # no gain, so the default stays.
 THINKING = os.environ.get("CADENCE_GEMINI_THINKING", "")
@@ -174,6 +176,10 @@ def load_turn_judge() -> turn_end.Judge | None:
 class GeminiLiveConversation:
     """One page connection bridged to one Gemini Live session (re-opened if Google drops it)."""
 
+    # A line that opens by calling someone else ("Oğlum, ...", the locale's ``calls_other``) and
+    # never names Dot gets no answer, whatever the model chose (the bench's bare arm has none).
+    QUIET_FOR_OTHERS = True
+
     def __init__(
         self,
         send_bytes: Callable[[bytes], Awaitable[None]],
@@ -199,6 +205,7 @@ class GeminiLiveConversation:
         # 5 or 6 windows the gate needs to call a voice)
         self._held: deque[bytes] = deque(maxlen=7)
         self._turn_ended_at: float | None = None  # for the log: how long Google took to answer
+        self._first_message_ms: float | None = None  # hand-over to Google's first message after it
         self._contest_ms: int | None = None  # ms since a voice came in under Dot's, undecided
         self._contest_audio: list[bytes] = []  # what that voice said, for Google if it is a turn
         self._page_busy_at = -1e9  # monotonic time the page last reported Dot's voice playing
@@ -216,6 +223,10 @@ class GeminiLiveConversation:
         self._speaking = False
         self._muted = False  # after an interruption: drop the cut answer's late audio
         self._drop_answer = False  # muted until the answer's own turnComplete, not the user's words
+        # The user went on after a hand-over before Dot was heard: Google may still answer the
+        # half sentence. Its audio is held back while the user talks (``_stale_seen``: some came).
+        self._hold_reply = False
+        self._stale_seen = False
         self._speech_id = 0
         self._underruns = 0
         self._resume: str | None = None  # the latest session resumption handle
@@ -244,8 +255,11 @@ class GeminiLiveConversation:
         if self._http is None:
             self._http = aiohttp.ClientSession()
         headers = {"x-goog-api-key": self._api_key or os.environ["GEMINI_API_KEY"]}
+        began = time.monotonic()
         try:
             self._ws = await self._http.ws_connect(URL, headers=headers, heartbeat=20)
+            # a TLS + WebSocket handshake is about two round trips: the network's share of a reply
+            log.info("Gemini Live handshake %.0f ms", (time.monotonic() - began) * 1000)
         except aiohttp.WSServerHandshakeError as error:
             raise RuntimeError(
                 f"Gemini Live refused the connection (HTTP {error.status})"
@@ -259,6 +273,7 @@ class GeminiLiveConversation:
             await self._ws.close()  # no half-open socket left behind
             raise
         self._session += 1
+        log.info("Gemini Live session ready %.0f ms", (time.monotonic() - began) * 1000)
         self._reader = asyncio.create_task(self._read(), name="gemini-live-read")
 
     def _setup(self) -> dict[str, Any]:
@@ -289,6 +304,7 @@ class GeminiLiveConversation:
         """The session ended under us: silence the page, then open a new session."""
         await self._send_text(protocol.stop())
         self._muted = self._drop_answer = False
+        self._hold_reply = self._stale_seen = False
         self._turn_open = False  # the new session starts with no turn of ours open
         self._held.clear()
         self._contest_ms, self._contest_audio = None, []
@@ -379,11 +395,15 @@ class GeminiLiveConversation:
             and self._gate.voiced(dot_speaking=self._speaking)
         )
         if not self._turn_open and (gated.opened or went_on):
-            if time.monotonic() - self._handed_over_at < GOES_ON_S:
+            reopened = time.monotonic() - self._handed_over_at < GOES_ON_S
+            if reopened:
                 # the sentence goes on after a pause: Smart Turn hears all of it, not half
                 log.info("the user went on after the turn was handed over; it opens again")
             else:
                 turn.start([])
+                # a new line: the last one is closed, even if Google never closed it (a line Dot
+                # stayed silent on may get no turnComplete), so its words never join this one's
+                await self._close_heard_line()
             if not gated.opened:
                 audio = list(self._held)  # these windows include this call's
             self._held.clear()
@@ -396,6 +416,10 @@ class GeminiLiveConversation:
                 await self._send_text(protocol.stop())
                 self._muted = self._drop_answer = self._speaking
                 await self._end_speech()
+            elif reopened:
+                # nothing heard yet, but an answer to the first half may be on its way: it must
+                # not start under the user's voice (cadence-bench tr-midpause-600, 2026-12-04)
+                self._hold_reply, self._stale_seen = True, False
             await self._realtime({"activityStart": {}})
         if not self._turn_open:
             return
@@ -408,9 +432,18 @@ class GeminiLiveConversation:
             except Exception as error:  # the call goes on: the silence rule ends the turn
                 log.warning("Smart Turn failed (%s); this turn ends after silence", error)
         verdict = turn.decide(gated.quiet_ms, probability)
+        if probability is not None and not verdict.end:
+            log.info("a pause judged P(complete) %.2f at quiet %d ms", probability, gated.quiet_ms)
         if verdict.end:
             self._turn_open = False
             self._handed_over_at = self._turn_ended_at = time.monotonic()
+            self._first_message_ms = None
+            if self._hold_reply and self._stale_seen:
+                # the half sentence's answer had begun: drop the rest of it, up to its own
+                # turnComplete; the answer to the whole sentence follows
+                log.info("an answer to half the sentence came while the user went on; dropped")
+                self._muted = self._drop_answer = True
+            self._hold_reply = self._stale_seen = False
             await self._realtime({"activityEnd": {}})
             log.info(
                 "turn over (%s, P(complete) %s, quiet %d ms)",
@@ -450,6 +483,19 @@ class GeminiLiveConversation:
             body = {"clientContent": {"turns": [turn], "turnComplete": False}}
             await self._ws.send_str(json.dumps(body))
 
+    async def _close_heard_line(self) -> None:
+        if self._heard:
+            await self._send_text(protocol.caption("user", "".join(self._heard), final=True))
+            self._heard = []
+
+    def _for_someone_else(self) -> bool:
+        """The user's line, as Google transcribed it so far, calls someone else."""
+        return (
+            self.QUIET_FOR_OTHERS
+            and bool(self._heard)
+            and self._copy.listening.calls_someone_else("".join(self._heard))
+        )
+
     def _dot_audible(self) -> bool:
         """Dot is speaking, or the page still plays the end of what it said."""
         return self._speaking or time.monotonic() - self._page_busy_at < PAGE_BUSY_S
@@ -476,6 +522,8 @@ class GeminiLiveConversation:
     # --- Gemini side ---------------------------------------------------------------------
 
     async def _handle(self, data: dict[str, Any]) -> None:
+        if self._turn_ended_at is not None and self._first_message_ms is None:
+            self._first_message_ms = (time.monotonic() - self._turn_ended_at) * 1000
         if "toolCall" in data:
             for call in data["toolCall"].get("functionCalls", []):
                 if any(not task.done() for task in self._calls.values()):
@@ -511,6 +559,7 @@ class GeminiLiveConversation:
             log.info("Gemini heard the user cut in; the answer stops")
             self._muted = True
             self._drop_answer = False  # Google dropped it itself: the usual rules from here
+            self._stale_seen = False
             await self._end_speech()
             return  # whatever audio rode along belongs to the answer that was cut
         heard = content.get("inputTranscription", {}).get("text")
@@ -523,9 +572,21 @@ class GeminiLiveConversation:
             if content.get("turnComplete"):
                 self._muted = self._drop_answer = False
             return
+        if self._hold_reply and self._turn_open:
+            # an answer to the first half while the user still talks: never under their voice
+            if content.get("modelTurn"):
+                self._stale_seen = True
+            if content.get("turnComplete"):
+                self._stale_seen = False  # it ended here; the next answer is the whole one's
+            return
         for part in content.get("modelTurn", {}).get("parts", []):
             inline = part.get("inlineData")
             if inline and str(inline.get("mimeType", "")).startswith("audio/pcm"):
+                if not self._speaking and self._for_someone_else():
+                    log.info("the line called someone else; Dot's answer is dropped")
+                    self._muted = self._drop_answer = True
+                    await self._close_heard_line()
+                    return
                 await self._begin_speech()
                 pcm = base64.b64decode(inline["data"])
                 self._answer_ms += len(pcm) / 48  # 24 kHz, 16-bit
@@ -538,8 +599,7 @@ class GeminiLiveConversation:
         if content.get("turnComplete") and not self._speaking and self._heard:
             # Dot chose silence (the words were for someone else): close the user's line so the
             # next one starts afresh instead of piling onto it
-            await self._send_text(protocol.caption("user", "".join(self._heard), final=True))
-            self._heard = []
+            await self._close_heard_line()
         if content.get("turnComplete") or content.get("generationComplete"):
             await self._end_speech()
 
@@ -548,7 +608,13 @@ class GeminiLiveConversation:
             return
         if self._turn_ended_at is not None:
             gap = (time.monotonic() - self._turn_ended_at) * 1000
-            log.info("first audio %.0f ms after the turn was handed over", gap)
+            log.info(
+                "first audio %.0f ms after the turn was handed over (first message %.0f ms; "
+                "the user's words in hand: %s)",
+                gap,
+                gap if self._first_message_ms is None else self._first_message_ms,
+                "yes" if self._heard else "no",
+            )
             self._turn_ended_at = None
         if self._heard:
             await self._send_text(protocol.caption("user", "".join(self._heard), final=True))

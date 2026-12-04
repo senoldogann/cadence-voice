@@ -379,3 +379,79 @@ async def test_going_on_right_after_the_hand_over_reopens_the_turn_at_once() -> 
     assert page.audio == 0
     await conversation._handle({"serverContent": {"modelTurn": {"parts": [stale]}}})
     assert page.audio == 3  # the answer to the whole sentence
+
+
+async def reopened_before_dot_was_heard() -> tuple[GeminiLiveConversation, Page, FakeWs]:
+    """A sentence handed over at a pause, then the user going on before any answer came."""
+    feed = iter([0.95] * 6 + [0.1] * 11 + [0.95] * 6 + [0.1] * 11)
+    page = Page()
+    conversation = GeminiLiveConversation(
+        page.send_bytes,
+        page.send_text,
+        speech_gate=SpeechGate(lambda _: next(feed)),
+        turn_judge=lambda _: 0.95,
+    )
+    ws = FakeWs()
+    conversation._ws = ws
+    for index in range(6 + 11 + 6):
+        await conversation.feed_mic(window(index))
+    assert turn_messages(realtime(ws)) == ["activityStart", "activityEnd", "activityStart"]
+    return conversation, page, ws
+
+
+async def end_the_turn(conversation: GeminiLiveConversation, ws: FakeWs) -> None:
+    for index in range(11):
+        await conversation.feed_mic(window(index))
+    assert turn_messages(realtime(ws))[-1] == "activityEnd"
+
+
+PCM = {"inlineData": {"mimeType": "audio/pcm;rate=24000", "data": "AAAA"}}
+
+
+async def test_an_answer_to_half_the_sentence_never_plays_under_the_users_voice() -> None:
+    conversation, page, ws = await reopened_before_dot_was_heard()
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [PCM]}}})
+    assert page.audio == 0  # held while the user talks
+    await end_the_turn(conversation, ws)
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [PCM]}}})
+    assert page.audio == 0  # the rest of that answer goes too...
+    await conversation._handle({"serverContent": {"turnComplete": True}})
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [PCM]}}})
+    assert page.audio == 3  # ...and the answer to the whole sentence plays
+
+
+async def test_a_half_answer_that_ended_while_held_leaves_the_next_answer_alone() -> None:
+    conversation, page, ws = await reopened_before_dot_was_heard()
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [PCM]}}})
+    await conversation._handle({"serverContent": {"turnComplete": True}})
+    await end_the_turn(conversation, ws)
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [PCM]}}})
+    assert page.audio == 3
+
+
+async def test_a_line_dot_ignored_without_a_turn_complete_does_not_join_the_next() -> None:
+    # "Oğlum, ..." got no answer and Google closed nothing; then a line for Dot
+    feed = iter([0.95] * 6 + [0.1] * 11)
+    page = Page()
+    conversation = GeminiLiveConversation(
+        page.send_bytes,
+        page.send_text,
+        speech_gate=SpeechGate(lambda _: next(feed)),
+        turn_judge=lambda _: 0.95,
+    )
+    conversation._ws = FakeWs()
+    words = {"inputTranscription": {"text": "Oğlum, ayakkabını giy."}}
+    await conversation._handle({"serverContent": words})
+    for index in range(6 + 11):  # the next line opens a new turn of its own
+        await conversation.feed_mic(window(index))
+    asked = {"inputTranscription": {"text": "Bana bir liste önerir misin?"}}
+    await conversation._handle({"serverContent": asked})
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [PCM]}}})
+    assert page.audio == 3  # answered: the old line's "Oğlum" is not read into this one
+
+
+async def test_with_no_half_answer_the_answer_plays_at_once() -> None:
+    conversation, page, ws = await reopened_before_dot_was_heard()
+    await end_the_turn(conversation, ws)
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [PCM]}}})
+    assert page.audio == 3
