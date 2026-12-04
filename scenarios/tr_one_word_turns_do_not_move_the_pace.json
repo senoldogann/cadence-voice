@@ -1,0 +1,17 @@
+{
+  "name": "tr_one_word_turns_do_not_move_the_pace",
+  "description": "A single 'evet' says nothing about tempo and must not trigger a pace hint.",
+  "locale": "tr",
+  "seed": 5,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_speech_ended", "t": 1.2},
+    {"type": "user_turn_committed", "t": 1.6, "text": "evet"}
+  ],
+  "expect": {
+    "paces": [],
+    "reasons": {
+      "no_measurement": 1
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "tr_no_opener_for_a_bare_acknowledgement",
+  "description": "'evet tamam olur peki' is not a question to think about.",
+  "locale": "tr",
+  "seed": 4,
+  "settings": {
+    "filler_enabled": false
+  },
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_speech_ended", "t": 1.0},
+    {"type": "user_turn_committed", "t": 1.4, "text": "evet tamam olur peki"}
+  ],
+  "expect": {
+    "counts": {
+      "opener": 0
+    },
+    "reasons": {
+      "acknowledgement": 1
+    }
+  }
+}

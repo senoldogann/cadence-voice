@@ -1,0 +1,19 @@
+{
+  "name": "en_negation_does_not_cross_a_comma",
+  "description": "\"I'm not happy, I'm upset\": the negation belongs to the first clause only.",
+  "locale": "en",
+  "seed": 3,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 4.0, "text": "I'm not happy, I'm upset about the whole thing", "final": true},
+    {"type": "user_speech_ended", "t": 4.5}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 1
+    },
+    "functions": [
+      "empathy"
+    ]
+  }
+}

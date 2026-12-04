@@ -1,0 +1,29 @@
+{
+  "name": "tr_look_alike_words_are_not_cues",
+  "description": "'hastanede', 'zorunlu' and 'Ağrı'ya' start like bad-news words but are not.",
+  "locale": "tr",
+  "seed": 3,
+  "settings": {
+    "backchannel_cooldown_s": 0.0
+  },
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 4.0, "text": "hastanede çalışıyorum bu aralar", "final": true},
+    {"type": "user_transcript", "t": 8.0, "text": "zorunlu bir toplantımız var", "final": true},
+    {"type": "user_transcript", "t": 12.0, "text": "geçen hafta Ağrı'ya gittik hep birlikte", "final": true},
+    {"type": "user_speech_ended", "t": 12.5}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 3
+    },
+    "functions": [
+      "continue",
+      "continue",
+      "continue"
+    ],
+    "reasons": {
+      "negative_cue": 0
+    }
+  }
+}

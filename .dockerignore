@@ -1,0 +1,16 @@
+.git
+.github
+.venv
+.env
+.mypy_cache
+.pytest_cache
+.ruff_cache
+.coverage
+__pycache__
+metrics
+recordings
+docs
+tests
+scenarios
+examples
+tools

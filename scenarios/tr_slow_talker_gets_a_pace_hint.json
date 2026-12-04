@@ -1,0 +1,19 @@
+{
+  "name": "tr_slow_talker_gets_a_pace_hint",
+  "description": "7 words in 5 s (1.4 words/s): the agent is told to slow down.",
+  "locale": "tr",
+  "seed": 5,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_speech_ended", "t": 5.0},
+    {"type": "user_turn_committed", "t": 5.4, "text": "bugün biraz düşünmek istiyorum sonra karar veririm"}
+  ],
+  "expect": {
+    "paces": [
+      "slow"
+    ],
+    "reasons": {
+      "slow": 1
+    }
+  }
+}

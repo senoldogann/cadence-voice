@@ -1,0 +1,22 @@
+{
+  "name": "tr_openers_can_be_switched_off",
+  "description": "The setting wins on a cold start.",
+  "locale": "tr",
+  "seed": 4,
+  "settings": {
+    "opener_enabled": false
+  },
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_speech_ended", "t": 2.0},
+    {"type": "user_turn_committed", "t": 2.4, "text": "bana yarınki toplantıyı özetler misin"}
+  ],
+  "expect": {
+    "counts": {
+      "opener": 0
+    },
+    "reasons": {
+      "disabled": 1
+    }
+  }
+}

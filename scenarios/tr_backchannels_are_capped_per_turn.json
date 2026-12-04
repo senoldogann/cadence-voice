@@ -1,0 +1,25 @@
+{
+  "name": "tr_backchannels_are_capped_per_turn",
+  "description": "Even with no cooldown, a turn gets at most the configured number.",
+  "locale": "tr",
+  "seed": 2,
+  "settings": {
+    "backchannel_cooldown_s": 0.0,
+    "backchannel_max_per_turn": 2
+  },
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 4.0, "text": "dün akşam arkadaşımla buluşmaya gittim", "final": true},
+    {"type": "user_transcript", "t": 6.0, "text": "dün akşam arkadaşımla buluşmaya gittim", "final": true},
+    {"type": "user_transcript", "t": 8.0, "text": "dün akşam arkadaşımla buluşmaya gittim", "final": true},
+    {"type": "user_speech_ended", "t": 8.5}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 2
+    },
+    "reasons": {
+      "turn_cap": 1
+    }
+  }
+}

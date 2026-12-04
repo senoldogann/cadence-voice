@@ -1,0 +1,123 @@
+[project]
+name = "cadence-voice"
+version = "0.4.0"
+description = "Human-like turn-taking for voice agents: listening sounds, cough-proof barge-in, soft hand-over and resume, side-talk awareness; Gemini Live or LiveKit Agents, Turkish first."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "LICENSES/*"]
+authors = [{ name = "Senol Dogan" }]
+keywords = ["voice-agent", "turn-taking", "backchannel", "barge-in", "gemini-live", "livekit", "turkish", "speech"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Natural Language :: Turkish",
+    "Natural Language :: English",
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+]
+requires-python = ">=3.11"
+# The pure core (events, policy, coordinator, locales, replay) needs nothing; pick an extra.
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/senoldogann/cadence-voice"
+Issues = "https://github.com/senoldogann/cadence-voice/issues"
+
+[project.optional-dependencies]
+# VoiceAgent (cadence.voice): Gemini Live with Cadence's turn-taking, Silero speech gate and
+# Smart Turn on onnxruntime. Small: no LiveKit, no torch, no transformers.
+voice = [
+  "aiohttp>=3.9",
+  "numpy>=1.26",
+  "onnxruntime>=1.20",
+  "python-dotenv>=1.0",
+]
+# The LiveKit Agents worker (python -m cadence) with its cloud providers.
+livekit = [
+  "livekit-agents[openai,deepgram,cartesia,anthropic,silero,turn-detector]>=1.9,<2",
+  "aiohttp>=3.9",
+  "python-dotenv>=1.0",
+]
+# The all-on-this-Mac loop (python -m cadence.local without --gemini): Pocket TTS Turkish, a
+# small MLX model, Apple dictation.
+local = [
+  "cadence-voice[voice]",
+  "pocket-tts-turkish>=0.1,<1",
+  "mlx-lm>=0.31; sys_platform == 'darwin'",
+]
+
+[project.scripts]
+cadence-voice = "cadence.local.__main__:main"
+cadence-eval = "cadence.simulation:main"
+cadence-latency = "cadence.metrics:main"
+cadence-doctor = "cadence.doctor:main"
+
+[dependency-groups]
+dev = [
+  "cadence-voice[voice,livekit,local]",  # every adapter is tested
+  "livekit-api>=1.0",  # the demo token server and its test
+  "pytest>=8",
+  "pytest-asyncio>=0.24",
+  "pytest-cov>=5",
+  "ruff>=0.6",
+  "mypy>=1.11",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cadence"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra"
+
+[tool.coverage.run]
+source = ["cadence"]
+# Entry points and the helpers that need real Apple hardware (Dictation, voices, swiftc): proven by
+# the measurements in docs/research/local-voice, not by unit tests.
+omit = [
+  "src/cadence/__main__.py",
+  "src/cadence/local/__main__.py",
+  "src/cadence/local/apple.py",
+  "src/cadence/local/swift_build.py",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "C4", "PT", "ASYNC"]
+# Turkish (dotless i, ğ, ş ...) is first-class data in this project, not an accident.
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+# Prompts and phrase lists are prose; wrapping them would only hurt readability.
+# SIM905: the lexicons are deliberately plain text split into words, not exploded lists.
+"src/cadence/locales/*.py" = ["E501", "SIM905"]
+# A fake browser in JavaScript, kept in one string.
+"tests/test_local_client.py" = ["E501"]
+"tools/*.py" = ["E501"]
+# One-off measurement scripts: a short `json.dump(x, open(p, "w"))` and one-letter loop names are fine.
+"local/**/*.py" = ["SIM115", "E741", "B904", "E501"]
+"local/*.py" = ["E501"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src/cadence"]
+warn_unreachable = true
+
+[[tool.mypy.overrides]]
+module = ["dotenv.*", "pocket_tts_turkish.*", "torch.*"]
+ignore_missing_imports = true

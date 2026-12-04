@@ -1,0 +1,21 @@
+{
+  "name": "tr_stale_turn_does_not_leak",
+  "description": "A noise-only turn that never committed must not inflate the next turn's length.",
+  "locale": "tr",
+  "seed": 1,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_speech_ended", "t": 1.0},
+    {"type": "user_speech_started", "t": 20.0},
+    {"type": "user_transcript", "t": 22.0, "text": "uzun uzun bir şeyler anlatıyorum", "final": true},
+    {"type": "user_speech_ended", "t": 22.5}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 0
+    },
+    "reasons": {
+      "too_early": 1
+    }
+  }
+}

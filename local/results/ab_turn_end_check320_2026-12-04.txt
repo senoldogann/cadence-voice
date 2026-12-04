@@ -1,0 +1,84 @@
+=== round 1, turn end by google (load { 2.57 2.60 3.85 })
+ 1 first sound 888 ms, reply 888 ms
+ 2 first sound 793 ms, reply 793 ms
+ 3 first sound 928 ms, reply 928 ms
+ 4 first sound 945 ms, reply 945 ms
+ 5 first sound 1129 ms, reply 1129 ms
+ 6 first sound 915 ms, reply 915 ms
+ 7 first sound 895 ms, reply 895 ms
+ 8 first sound 1212 ms, reply 1212 ms
+barge-in stop after 323 ms
+barge-in stop after 316 ms
+barge-in stop after 328 ms
+---
+first sound after the user stops: p50 921 ms, p95 1212, min 793, max 1212 (n=8)
+reply first sound: p50 921 ms, p95 1212, min 793, max 1212 (n=8)
+barge-in stop: p50 323 ms, p95 328, min 316, max 328 (n=3)
+turns 8, openers 0, load 4.6
+--- pause 450 ms: cut in on 1 of 4 sentences
+--- pause 700 ms: cut in on 2 of 4 sentences
+--- pause 1000 ms: cut in on 3 of 4 sentences
+turn ends: smart 0, silence 0, went on 0
+=== round 1, turn end by smart (load { 5.69 4.15 4.18 })
+ 1 first sound 995 ms (opener), reply 1055 ms
+ 2 first sound 931 ms, reply 931 ms
+ 3 first sound 1112 ms, reply 1112 ms
+ 4 first sound 1123 ms, reply 1123 ms
+ 5 first sound 917 ms, reply 917 ms
+ 6 first sound 938 ms (opener), reply 972 ms
+ 7 first sound 1005 ms (opener), reply 1005 ms
+ 8 first sound 971 ms, reply 971 ms
+barge-in stop after 451 ms
+barge-in stop after 384 ms
+barge-in stop after 352 ms
+---
+first sound after the user stops: p50 983 ms, p95 1123, min 917, max 1123 (n=8)
+reply first sound: p50 989 ms, p95 1123, min 917, max 1123 (n=8)
+barge-in stop: p50 384 ms, p95 451, min 352, max 451 (n=3)
+turns 8, openers 3, load 5.3
+--- pause 450 ms: cut in on 0 of 4 sentences
+--- pause 700 ms: cut in on 1 of 4 sentences
+--- pause 1000 ms: cut in on 1 of 4 sentences
+turn ends: smart 34, silence 0, went on 0
+=== round 2, turn end by google (load { 4.63 4.66 4.43 })
+ 1 first sound 906 ms, reply 906 ms
+ 2 first sound 1057 ms, reply 1057 ms
+ 3 first sound 888 ms, reply 888 ms
+ 4 first sound 912 ms, reply 912 ms
+ 5 first sound 975 ms, reply 975 ms
+ 6 first sound 947 ms, reply 947 ms
+ 7 first sound 885 ms, reply 885 ms
+ 8 first sound 2536 ms, reply 2536 ms
+barge-in stop after 398 ms
+barge-in stop after 499 ms
+barge-in stop after 416 ms
+---
+first sound after the user stops: p50 929 ms, p95 2536, min 885, max 2536 (n=8)
+reply first sound: p50 929 ms, p95 2536, min 885, max 2536 (n=8)
+barge-in stop: p50 416 ms, p95 499, min 398, max 499 (n=3)
+turns 8, openers 0, load 5.4
+--- pause 450 ms: cut in on 0 of 4 sentences
+--- pause 700 ms: cut in on 1 of 4 sentences
+--- pause 1000 ms: cut in on 3 of 4 sentences
+turn ends: smart 0, silence 0, went on 0
+=== round 2, turn end by smart (load { 6.78 5.76 4.98 })
+ 1 first sound 1005 ms, reply 1005 ms
+ 2 first sound 1105 ms, reply 1105 ms
+ 3 first sound 870 ms, reply 870 ms
+ 4 first sound 1191 ms, reply 1191 ms
+ 5 first sound 1001 ms, reply 1001 ms
+ 6 first sound 912 ms, reply 912 ms
+ 7 first sound 839 ms, reply 839 ms
+ 8 first sound 1195 ms, reply 1195 ms
+barge-in stop after 511 ms
+barge-in stop after 430 ms
+barge-in stop after 366 ms
+---
+first sound after the user stops: p50 1003 ms, p95 1195, min 839, max 1195 (n=8)
+reply first sound: p50 1003 ms, p95 1195, min 839, max 1195 (n=8)
+barge-in stop: p50 430 ms, p95 511, min 366, max 511 (n=3)
+turns 8, openers 0, load 6.5
+--- pause 450 ms: cut in on 1 of 4 sentences
+--- pause 700 ms: cut in on 1 of 4 sentences
+--- pause 1000 ms: cut in on 1 of 4 sentences
+turn ends: smart 33, silence 0, went on 0

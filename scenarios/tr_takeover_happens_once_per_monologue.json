@@ -1,0 +1,21 @@
+{
+  "name": "tr_takeover_happens_once_per_monologue",
+  "description": "The limit event may repeat; the agent takes the floor once.",
+  "locale": "tr",
+  "seed": 2,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_turn_limit_exceeded", "t": 30.0, "transcript": ""},
+    {"type": "user_turn_limit_exceeded", "t": 30.5, "transcript": ""},
+    {"type": "user_turn_limit_exceeded", "t": 31.0, "transcript": ""}
+  ],
+  "expect": {
+    "counts": {
+      "takeover": 1
+    },
+    "reasons": {
+      "taken": 1,
+      "already_taken": 2
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "tr_fillers_can_be_switched_off",
+  "description": "The setting wins even when every reply is slow.",
+  "locale": "tr",
+  "seed": 4,
+  "settings": {
+    "filler_enabled": false
+  },
+  "events": [
+    {"type": "reply_latency_measured", "t": 3.0, "latency_ms": 1500},
+    {"type": "reply_latency_measured", "t": 10.0, "latency_ms": 1600},
+    {"type": "user_speech_started", "t": 14.0},
+    {"type": "user_speech_ended", "t": 16.0},
+    {"type": "user_turn_committed", "t": 16.4, "text": "bana yarınki toplantıyı özetler misin"}
+  ],
+  "expect": {
+    "counts": {
+      "filler": 0
+    },
+    "reasons": {
+      "disabled": 1
+    }
+  }
+}

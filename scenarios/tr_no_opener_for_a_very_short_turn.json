@@ -1,0 +1,22 @@
+{
+  "name": "tr_no_opener_for_a_very_short_turn",
+  "description": "Two words are answered at once.",
+  "locale": "tr",
+  "seed": 4,
+  "settings": {
+    "filler_enabled": false
+  },
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_speech_ended", "t": 0.8},
+    {"type": "user_turn_committed", "t": 1.2, "text": "saat kaç"}
+  ],
+  "expect": {
+    "counts": {
+      "opener": 0
+    },
+    "reasons": {
+      "short_turn": 1
+    }
+  }
+}

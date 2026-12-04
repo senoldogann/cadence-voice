@@ -1,0 +1,667 @@
+"""Gemini Live as the whole front: it hears the microphone and speaks back, natively.
+
+Why: a cascade (speech to text, a text model, text to speech) loses what makes talk human:
+the tone, the "hmm" while thinking, a laugh, the exact moment to stop when cut in on. A
+speech-to-speech model does those by itself. Measured on 2026-12-03 in Turkish
+(``local/probe_gemini_live.py``): first audio 490 to 680 ms after a text turn, colloquial
+answers ("Hmm, tamam...", "Valla kıyamam...").
+
+Free tier (``GEMINI_API_KEY`` in ``.env``, a project without billing): no charge, but Google may
+use the conversation to improve its products. The audio of the microphone leaves this Mac.
+
+Real work (calendar, mail, files, the web) is not done here: the model calls the host's tool
+(``LiveCopy.tool_name``, ``ask_dot`` for Dot) as a non-blocking function, keeps talking, and the
+host's ``work`` answer is handed back to it when it is idle.
+The page protocol is the same as the local loop's (16 kHz mic in, 24 kHz speech out, ``stop``).
+If Google closes the session (``goAway``, a dropped socket) the bridge opens a new one, so the
+page never sits in a dead "listening".
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import functools
+import json
+import logging
+import os
+import time
+from collections import deque
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+import aiohttp
+
+from ..locales import voice_tr
+from ..locales.live import LiveCopy
+from . import protocol, turn_end
+from .speech_gate import SpeechGate
+
+log = logging.getLogger("cadence.local")
+
+# The key goes in a header, never in the URL: aiohttp puts the URL in handshake errors and logs.
+URL = (
+    "wss://generativelanguage.googleapis.com/ws/"
+    "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+)
+DEFAULT_MODEL = "gemini-4-live"
+#: The voices the page can switch between (the author picked them by ear on 2026-12-02).
+DEFAULT_VOICES = ("Kore", "Charon")  # female, male
+ACKS = Path(__file__).parent / "static" / "acks"
+SILENCE_MS = int(os.environ.get("CADENCE_GEMINI_SILENCE_MS", "300"))  # end of turn after this
+RECONNECTS = 3  # new sessions opened in a row before giving up
+# Speech this soon after a hand-over is the same sentence going on (Smart Turn hears all of it).
+GOES_ON_S = 2.0
+# A voice under Dot's own: Dot pauses on the page at once, and Google hears nothing yet. Google
+# drops an answer for good the moment it is told the user spoke, and its next answer starts
+# afresh: that restart is the seam a listener hears. So the bridge decides first. Still talking
+# YIELD_CONFIRM_MS after the gate opened is a turn (Google gets all of it then); quiet for
+# YIELD_DISMISS_MS before that was a "hı hı", "evet" or a cough, and Dot goes on from the last
+# word gap. A single short word ("dur.") is taken for a backchannel too.
+YIELD_CONFIRM_MS = 600
+YIELD_DISMISS_MS = 300
+YIELD_MAX_MS = 2000
+PAGE_BUSY_S = 0.3  # the page reported playing this recently: Dot is still audible
+# "low" is the least the Live API takes ("minimal" is refused); "" leaves Google's default.
+# Measured 2026-12-03 (8 turns x 2 runs each): default p50 949 / 1035 ms, low 1104 / 1007 ms,
+# no gain, so the default stays.
+THINKING = os.environ.get("CADENCE_GEMINI_THINKING", "")
+
+
+def work_tool(copy: LiveCopy) -> dict[str, Any]:
+    """The one function the model may call to hand real work to the host."""
+    return {
+        "name": copy.tool_name,
+        "description": copy.tool_description,
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {"request": {"type": "STRING", "description": copy.tool_request}},
+            "required": ["request"],
+        },
+        "behavior": "NON_BLOCKING",
+    }
+
+
+ASK_DOT = work_tool(voice_tr.COPY)
+
+StatusSink = Callable[[str], Awaitable[None]]
+# work(request, on_status): the host's result; each status line it says while it works goes to
+# on_status, so the voice can tell the user what is happening instead of sitting silent.
+WorkHandler = Callable[[str, StatusSink | None], Awaitable[str]]
+# A status line becomes an intermediate tool response (willContinue) that makes the model say a
+# short sentence. Not sooner than this after the call or after the last one: a person waiting on
+# a task says what it is doing now and then, not on every step.
+STATUS_FIRST_S = 1.5
+STATUS_GAP_S = 4.5
+STATUS_SILENT_S = 3.5  # no status from Dot by then: one line that it is on the job
+
+
+def persona_text(copy: LiveCopy, with_work: bool) -> str:
+    """The persona, with the copy's talk-only note when no work tool is declared."""
+    if with_work or not copy.no_work:
+        return copy.persona
+    return f"{copy.persona}\n\n{copy.no_work}"
+
+
+def setup_message(
+    model: str,
+    voice: str | None,
+    *,
+    with_work: bool,
+    resume: str | None = None,
+    own_turns: bool = False,
+    copy: LiveCopy = voice_tr.COPY,
+) -> dict[str, Any]:
+    generation: dict[str, Any] = {"responseModalities": ["AUDIO"]}
+    if THINKING:
+        # Reasoning tokens come before the first audio token: every bit of thinking is silence.
+        generation["thinkingConfig"] = {"thinkingLevel": THINKING}
+    if voice:
+        generation["speechConfig"] = {
+            "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}},
+            "languageCode": copy.language_code,
+        }
+    setup: dict[str, Any] = {
+        "model": f"models/{model}",
+        "generationConfig": generation,
+        "systemInstruction": {"parts": [{"text": persona_text(copy, with_work)}]},
+        "inputAudioTranscription": {},
+        "outputAudioTranscription": {},
+        # The default end-of-turn wait answered about 1 s after the user stopped and took about
+        # 300 ms to go quiet when cut in on (2026-12-03, local/bench_loop_e2e.py --port 18782).
+        "realtimeInputConfig": {
+            "automaticActivityDetection": {
+                "startOfSpeechSensitivity": "START_SENSITIVITY_HIGH",
+                "endOfSpeechSensitivity": "END_SENSITIVITY_HIGH",
+                "prefixPaddingMs": 20,
+                "silenceDurationMs": SILENCE_MS,
+            }
+        },
+        # Handles arrive in sessionResumptionUpdate; a new session opened with the last one
+        # carries on the same conversation instead of starting from nothing.
+        "sessionResumption": {"handle": resume} if resume else {},
+    }
+    if own_turns:
+        # The bridge says when the user starts and stops (turn_end.py): Google's detector is off.
+        setup["realtimeInputConfig"] = {"automaticActivityDetection": {"disabled": True}}
+    if with_work:
+        setup["tools"] = [{"functionDeclarations": [work_tool(copy)]}]
+    return {"setup": setup}
+
+
+def load_turn_judge() -> turn_end.Judge | None:
+    """Smart Turn, loaded before the server takes a call (~0.1 s; the first run downloads 8.7 MB).
+    None leaves the turns to Google: ``CADENCE_GEMINI_TURN=google``, or a model that cannot be
+    fetched or loaded (offline on the first run)."""
+    if os.environ.get("CADENCE_GEMINI_TURN", "smart") == "google":
+        return None
+    try:
+        turn_end.fetch_model()  # once, into the user cache, checked against its sha256
+        judge = turn_end.SmartTurn()
+    except Exception as error:
+        log.warning("Smart Turn did not load (%s); Google ends the turns", error)
+        return None
+    log.info("Smart Turn decides when the user is done")
+    return judge
+
+
+class GeminiLiveConversation:
+    """One page connection bridged to one Gemini Live session (re-opened if Google drops it)."""
+
+    def __init__(
+        self,
+        send_bytes: Callable[[bytes], Awaitable[None]],
+        send_text: Callable[[str], Awaitable[None]],
+        *,
+        model: str = DEFAULT_MODEL,
+        voice: str | None = None,
+        work: WorkHandler | None = None,
+        speech_gate: SpeechGate | None = None,
+        turn_judge: turn_end.Judge | None = None,
+        copy: LiveCopy = voice_tr.COPY,
+        api_key: str | None = None,
+    ) -> None:
+        self._copy = copy
+        self._api_key = api_key  # None: GEMINI_API_KEY from the environment
+        self._gate = speech_gate  # made on the first microphone frame (loads Silero)
+        # With a judge (Smart Turn) the bridge decides when the user is done, not Google.
+        self._own_turns = turn_judge is not None
+        self._turn = turn_end.TurnTaker(turn_judge) if turn_judge is not None else None
+        self._turn_open = False
+        self._handed_over_at = -1e9  # monotonic time the last turn was handed to Google
+        # windows heard after a hand-over while the gate stays open (~200 ms, more than the
+        # 5 or 6 windows the gate needs to call a voice)
+        self._held: deque[bytes] = deque(maxlen=7)
+        self._turn_ended_at: float | None = None  # for the log: how long Google took to answer
+        self._contest_ms: int | None = None  # ms since a voice came in under Dot's, undecided
+        self._contest_audio: list[bytes] = []  # what that voice said, for Google if it is a turn
+        self._page_busy_at = -1e9  # monotonic time the page last reported Dot's voice playing
+        self._send_bytes = send_bytes
+        self._send_text = send_text
+        self._model = model
+        self._voice = voice
+        self._work = work
+        self._http: aiohttp.ClientSession | None = None
+        self._ws: Any = None  # aiohttp.ClientWebSocketResponse, or a fake in the tests
+        self._reader: asyncio.Task[None] | None = None
+        self._tasks: set[asyncio.Task[None]] = set()
+        self._calls: dict[str, asyncio.Task[None]] = {}  # work calls in flight, by call id
+        self._closed = False
+        self._speaking = False
+        self._muted = False  # after an interruption: drop the cut answer's late audio
+        self._drop_answer = False  # muted until the answer's own turnComplete, not the user's words
+        self._speech_id = 0
+        self._underruns = 0
+        self._resume: str | None = None  # the latest session resumption handle
+        self._session = 0  # counts sessions, so a tool answer never goes to a newer one
+        self._heard: list[str] = []
+        self._said: list[str] = []
+        # The last answer's words, each with how much of its audio had come in by then, and how
+        # much is still queued on the page: what the user heard when they cut in.
+        self._said_at: list[tuple[float, str]] = []
+        self._answer_ms = 0.0
+        self._page_queued_ms = 0.0
+
+    # --- connection ----------------------------------------------------------------------
+
+    async def start(self) -> None:
+        await self._connect()
+        folder = self._voice or "default"
+        if (ACKS / folder / "index.json").is_file():  # clips in the voice that answers, or none
+            await self._send_text(protocol.acks(folder))
+        await self._send_text(protocol.listening(self._copy.listening.as_message()))
+        # who decides a cut-in: the bridge (it sends `resume` or `stop`) or Google (`stop` only)
+        await self._send_text(protocol.turns(own=self._own_turns))
+        await self._send_text(protocol.state("listening"))
+
+    async def _connect(self) -> None:  # pragma: no cover - opens a socket to Google
+        if self._http is None:
+            self._http = aiohttp.ClientSession()
+        headers = {"x-goog-api-key": self._api_key or os.environ["GEMINI_API_KEY"]}
+        try:
+            self._ws = await self._http.ws_connect(URL, headers=headers, heartbeat=20)
+        except aiohttp.WSServerHandshakeError as error:
+            raise RuntimeError(
+                f"Gemini Live refused the connection (HTTP {error.status})"
+            ) from None
+        setup = setup_message(
+            self._model,
+            self._voice,
+            with_work=self._work is not None,
+            resume=self._resume,
+            own_turns=self._own_turns,
+            copy=self._copy,
+        )
+        try:
+            await self._ws.send_str(json.dumps(setup))
+            reply = await self._ws.receive(timeout=15)
+            if "setupComplete" not in str(reply.data):
+                raise RuntimeError("Gemini Live refused the setup")
+        except BaseException:
+            await self._ws.close()  # no half-open socket left behind
+            raise
+        self._session += 1
+        self._reader = asyncio.create_task(self._read(), name="gemini-live-read")
+
+    async def _read(self) -> None:
+        ws = self._ws
+        try:
+            async for message in ws:
+                if message.type not in (aiohttp.WSMsgType.TEXT, aiohttp.WSMsgType.BINARY):
+                    break
+                await self._handle(json.loads(message.data))
+        except Exception as error:
+            log.warning("Gemini Live connection failed: %s", type(error).__name__)
+        with contextlib.suppress(Exception):
+            await ws.close()
+        await self._lost()
+
+    async def _lost(self) -> None:
+        """The session ended under us: silence the page, then open a new session."""
+        await self._send_text(protocol.stop())
+        self._muted = self._drop_answer = False
+        self._turn_open = False  # the new session starts with no turn of ours open
+        self._held.clear()
+        self._contest_ms, self._contest_audio = None, []
+        await self._end_speech()
+        if self._closed:
+            return
+        for attempt in range(1, RECONNECTS + 1):
+            try:
+                log.info("Gemini Live session ended; opening a new one (%d)", attempt)
+                await self._connect()
+                return
+            except Exception as error:
+                log.warning("Gemini Live reconnect failed: %s", type(error).__name__)
+                await asyncio.sleep(attempt)
+        log.error("Gemini Live is unreachable; reload the page to try again")
+        await self._send_text(protocol.caption("agent", self._copy.unreachable, final=True))
+
+    # --- page side -----------------------------------------------------------------------
+
+    async def feed_mic(self, pcm: bytes) -> None:
+        if self._ws is None or self._ws.closed:
+            return
+        if self._gate is None:
+            self._gate = SpeechGate()
+        gated = self._gate.feed(pcm, dot_speaking=self._speaking)
+        if gated.opened or gated.closed:
+            # the page lowers Dot's voice at once (Google's `stop` follows if it is a real turn)
+            # and times its listening sounds by the user's real speech, not by any sound
+            await self._send_text(protocol.gate(is_open=gated.opened))
+        if not self._own_turns:
+            await self._send_audio(gated.audio)
+            return
+        turn = self._turn
+        if turn is None:
+            return
+        # Our own turns: Google hears audio only inside a turn we opened, and the turn ends when
+        # Smart Turn hears the user finish (or after FALLBACK_MS of quiet).
+        # A turn opens when the gate opens on a voice, or when the user goes on after a pause we
+        # took for the end (the gate still open, and the recent windows meet its own opening
+        # rule: a voice, not a single loud blip), so the rest of the sentence reaches Google.
+        # Google does not drop an answer it has begun for this (measured 2026-12-04), which is
+        # why turn_end.CHECK_MS waits past a comma's pause.
+        audio = gated.audio
+        if self._contest_ms is not None:
+            self._contest_audio.extend(audio)
+            self._contest_ms += len(pcm) * 1000 // 32000
+            if gated.quiet_ms >= YIELD_DISMISS_MS:
+                log.info("a short sound under Dot's voice (%d ms); Dot goes on", self._contest_ms)
+                self._contest_ms, self._contest_audio = None, []
+                await self._send_text(protocol.resume())
+                return
+            still_talking = gated.quiet_ms < 150
+            if self._contest_ms < YIELD_MAX_MS and not (
+                self._contest_ms >= YIELD_CONFIRM_MS and still_talking
+            ):
+                return
+            log.info("the user took the floor (%d ms); Dot's answer is dropped", self._contest_ms)
+            audio, self._contest_ms, self._contest_audio = self._contest_audio, None, []
+            await self._send_text(protocol.stop())  # the page is already quiet; drop the rest
+            # whatever Google still sends of the answer that was cut; if it had already sent it
+            # all (the page was playing the end), it sends no `interrupted` and the next audio
+            # is the new answer
+            self._muted = self._speaking
+            await self._end_speech()
+            turn.start([])
+            self._held.clear()
+            self._turn_open = True
+            await self._realtime({"activityStart": {}})
+            await self._tell_what_was_heard()
+        elif (
+            not self._turn_open
+            and gated.opened
+            and self._dot_audible()
+            and time.monotonic() - self._handed_over_at >= GOES_ON_S
+        ):
+            # (sooner after a hand-over the user is going on with the same sentence: Dot's
+            # answer came too early, and the turn reopens at once as before)
+            self._contest_ms, self._contest_audio = 0, list(audio)
+            return
+        if not self._turn_open and self._gate.open and not gated.opened:
+            # the gate is still open after a hand-over: hold the last windows, so a voice that
+            # comes back reaches Google from its first syllable, not from the window that
+            # proved it a voice
+            self._held.extend(audio)
+        went_on = (
+            self._gate.open
+            and gated.quiet_ms == 0
+            and self._gate.voiced(dot_speaking=self._speaking)
+        )
+        if not self._turn_open and (gated.opened or went_on):
+            if time.monotonic() - self._handed_over_at < GOES_ON_S:
+                # the sentence goes on after a pause: Smart Turn hears all of it, not half
+                log.info("the user went on after the turn was handed over; it opens again")
+            else:
+                turn.start([])
+            if not gated.opened:
+                audio = list(self._held)  # these windows include this call's
+            self._held.clear()
+            self._turn_open = True
+            if self._dot_audible():
+                # Dot answered half a sentence: the page drops it. Google usually sends
+                # `interrupted` for the new activityStart (probe_manual_turn, 4 of 4); if it
+                # finishes the answer instead, its rest is dropped here up to its turnComplete,
+                # the user's words or not.
+                await self._send_text(protocol.stop())
+                self._muted = self._drop_answer = self._speaking
+                await self._end_speech()
+            await self._realtime({"activityStart": {}})
+        if not self._turn_open:
+            return
+        await self._send_audio(audio)
+        turn.add(audio)
+        probability = None
+        if turn.needs_judgement(gated.quiet_ms):
+            try:
+                probability = await asyncio.to_thread(turn.judge)
+            except Exception as error:  # the call goes on: the silence rule ends the turn
+                log.warning("Smart Turn failed (%s); this turn ends after silence", error)
+        verdict = turn.decide(gated.quiet_ms, probability)
+        if verdict.end:
+            self._turn_open = False
+            self._handed_over_at = self._turn_ended_at = time.monotonic()
+            await self._realtime({"activityEnd": {}})
+            log.info(
+                "turn over (%s, P(complete) %s, quiet %d ms)",
+                verdict.reason,
+                "-" if verdict.probability is None else f"{verdict.probability:.2f}",
+                gated.quiet_ms,
+            )
+
+    async def _send_audio(self, chunks: list[bytes]) -> None:
+        for chunk in chunks:
+            audio = {"data": base64.b64encode(chunk).decode(), "mimeType": "audio/pcm;rate=16000"}
+            await self._realtime({"audio": audio})
+
+    async def _realtime(self, message: dict[str, Any]) -> None:
+        if self._ws is None or self._ws.closed:
+            return
+        with contextlib.suppress(ConnectionResetError):
+            await self._ws.send_str(json.dumps({"realtimeInput": message}))
+
+    async def _tell_what_was_heard(self) -> None:
+        """Gemini keeps the whole answer it generated, though it streams ahead of the speaker:
+        tell it where the user stopped hearing, so it goes on from there and never claims what
+        was not heard (probe_heard_note.py: 2 of 2 picked up at the heard point with the note,
+        0 of 2 without)."""
+        heard_ms = self._answer_ms - self._page_queued_ms
+        heard = "".join(text for at, text in self._said_at if at <= heard_ms).strip()
+        said = "".join(text for _, text in self._said_at).strip()
+        self._said_at = []
+        if not said or heard == said:
+            return
+        note = self._copy.heard_note.format(heard=heard or "…")
+        turn = {"role": "user", "parts": [{"text": note}]}
+        log.info("the user heard %d of %d characters of the cut answer", len(heard), len(said))
+        if self._ws is None or self._ws.closed:
+            return
+        with contextlib.suppress(ConnectionResetError):
+            body = {"clientContent": {"turns": [turn], "turnComplete": False}}
+            await self._ws.send_str(json.dumps(body))
+
+    def _dot_audible(self) -> bool:
+        """Dot is speaking, or the page still plays the end of what it said."""
+        return self._speaking or time.monotonic() - self._page_busy_at < PAGE_BUSY_S
+
+    def note_played(self, message: dict[str, object]) -> None:
+        """The page's playback report: whether Dot's voice still plays, and a dry spell (a
+        break in Dot's voice) goes to the log."""
+        if message.get("busy"):
+            self._page_busy_at = time.monotonic()
+        queued = message.get("queuedMs")
+        if isinstance(queued, (int, float)):
+            self._page_queued_ms = float(queued)
+        dry = message.get("underruns")
+        if isinstance(dry, int) and dry > self._underruns:
+            self._underruns = dry
+            log.info("playback ran dry (%d so far, cushion %s ms)", dry, message.get("cushionMs"))
+
+    async def say(self, text: str) -> int:
+        """A typed turn (tests and benchmarks)."""
+        if self._ws is not None:
+            await self._ws.send_str(json.dumps({"realtimeInput": {"text": text}}))
+        return self._speech_id
+
+    # --- Gemini side ---------------------------------------------------------------------
+
+    async def _handle(self, data: dict[str, Any]) -> None:
+        if "toolCall" in data:
+            for call in data["toolCall"].get("functionCalls", []):
+                if any(not task.done() for task in self._calls.values()):
+                    # The model asked again while Dot works (older models repeat a call after a
+                    # status update): one task at a time, and no second "bakıyorum".
+                    log.info("a second work call while one runs; answered silently")
+                    body = {"result": self._copy.work_busy}
+                    await self._tool_response(call, self._session, body, scheduling="SILENT")
+                    continue
+                task = asyncio.create_task(self._run_tool(call))
+                self._tasks.add(task)
+                task.add_done_callback(self._tasks.discard)
+                call_id = str(call.get("id"))
+                self._calls[call_id] = task
+                task.add_done_callback(functools.partial(self._forget_call, call_id))
+        if "toolCallCancellation" in data:
+            # Google dropped the call (the user cut in and changed course): stop Dot's run too.
+            for cancelled in data["toolCallCancellation"].get("ids", []):
+                pending = self._calls.get(str(cancelled))
+                if pending is not None:
+                    log.info("Gemini cancelled a pending work call; it stops")
+                    pending.cancel()
+        update = data.get("sessionResumptionUpdate")
+        if update and update.get("resumable") and update.get("newHandle"):
+            self._resume = str(update["newHandle"])
+        if "goAway" in data:
+            log.info("Gemini Live will close the session soon; the next one resumes it")
+        content = data.get("serverContent")
+        if not content:
+            return
+        if content.get("interrupted"):
+            await self._send_text(protocol.stop())  # first: the speaker must go quiet now
+            log.info("Gemini heard the user cut in; the answer stops")
+            self._muted = True
+            self._drop_answer = False  # Google dropped it itself: the usual rules from here
+            await self._end_speech()
+            return  # whatever audio rode along belongs to the answer that was cut
+        heard = content.get("inputTranscription", {}).get("text")
+        if heard:
+            if not self._drop_answer:
+                self._muted = False  # the user's new words: the next audio is a fresh answer
+            self._heard.append(heard)
+            await self._send_text(protocol.caption("user", "".join(self._heard), final=False))
+        if self._muted:
+            if content.get("turnComplete"):
+                self._muted = self._drop_answer = False
+            return
+        for part in content.get("modelTurn", {}).get("parts", []):
+            inline = part.get("inlineData")
+            if inline and str(inline.get("mimeType", "")).startswith("audio/pcm"):
+                await self._begin_speech()
+                pcm = base64.b64decode(inline["data"])
+                self._answer_ms += len(pcm) / 48  # 24 kHz, 16-bit
+                await self._send_bytes(pcm)
+        said = content.get("outputTranscription", {}).get("text")
+        if said:
+            self._said.append(said)
+            self._said_at.append((self._answer_ms, said))
+            await self._send_text(protocol.caption("agent", "".join(self._said), final=False))
+        if content.get("turnComplete") and not self._speaking and self._heard:
+            # Dot chose silence (the words were for someone else): close the user's line so the
+            # next one starts afresh instead of piling onto it
+            await self._send_text(protocol.caption("user", "".join(self._heard), final=True))
+            self._heard = []
+        if content.get("turnComplete") or content.get("generationComplete"):
+            await self._end_speech()
+
+    async def _begin_speech(self) -> None:
+        if self._speaking:
+            return
+        if self._turn_ended_at is not None:
+            gap = (time.monotonic() - self._turn_ended_at) * 1000
+            log.info("first audio %.0f ms after the turn was handed over", gap)
+            self._turn_ended_at = None
+        if self._heard:
+            await self._send_text(protocol.caption("user", "".join(self._heard), final=True))
+            self._heard = []
+        self._speaking = True
+        self._said_at, self._answer_ms = [], 0.0
+        self._speech_id += 1
+        await self._send_text(protocol.state("speaking"))
+        await self._send_text(protocol.speech("start", self._speech_id))
+
+    async def _end_speech(self) -> None:
+        if self._said:
+            await self._send_text(protocol.caption("agent", "".join(self._said), final=True))
+            self._said = []
+        if not self._speaking:
+            return
+        self._speaking = False
+        await self._send_text(protocol.speech("end", self._speech_id))
+        await self._send_text(protocol.state("listening"))
+
+    def _forget_call(self, call_id: str, _: asyncio.Task[None]) -> None:
+        self._calls.pop(call_id, None)
+
+    async def _run_tool(self, call: dict[str, Any]) -> None:
+        request = str(call.get("args", {}).get("request", ""))
+        log.info("work called (%d characters)", len(request))  # never the user's words
+        session = self._session
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        last_status = [started - STATUS_GAP_S + STATUS_FIRST_S]  # first one 2 s in at the earliest
+        pending: list[str] = []  # the newest line Dot said that has not been told yet
+        later: list[asyncio.Task[None]] = []
+
+        async def tell() -> None:
+            last_status[0] = loop.time()
+            text = pending.pop()
+            pending.clear()
+            log.info("Dot status to the voice (%d characters)", len(text))
+            # A real line of Dot's, never an empty placeholder: an empty willContinue response
+            # makes the model open a turn with nothing to say and call the tool again.
+            status = self._copy.work_status.format(status=text)
+            await self._tool_response(call, session, {"status": status}, will_continue=True)
+
+        async def tell_when_due() -> None:
+            await asyncio.sleep(max(0.0, last_status[0] + STATUS_GAP_S - loop.time()))
+            later.clear()
+            if pending:
+                await tell()
+
+        async def on_status(text: str) -> None:
+            if not text.strip():
+                return
+            pending.append(text.strip())  # a line that comes too soon waits; the newest wins
+            if loop.time() - last_status[0] >= STATUS_GAP_S:
+                await tell()
+            elif not later:
+                later.append(asyncio.create_task(tell_when_due()))
+
+        async def first_word() -> None:
+            # Dot's first call can take seconds to start: say it is on it, with the request
+            # itself (a real line, never an empty placeholder).
+            await asyncio.sleep(STATUS_SILENT_S)
+            if last_status[0] < started and not pending:
+                await on_status(self._copy.work_started.format(request=request[:120]))
+
+        await self._send_text(protocol.working(on=True))
+        opener = asyncio.create_task(first_word())
+        try:
+            if self._work is None:
+                raise RuntimeError("no Dot is wired")
+            answer = await self._work(request, on_status)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            log.warning("work failed: %s", type(error).__name__)
+            answer = self._copy.work_failed
+        finally:
+            opener.cancel()
+            for task in later:  # a line still waiting: the answer makes it stale
+                task.cancel()
+            with contextlib.suppress(Exception):
+                await self._send_text(protocol.working(on=False))
+        log.info("work answered after %.1f s", loop.time() - started)
+        await self._tool_response(call, session, {"result": answer}, will_continue=False)
+
+    async def _tool_response(
+        self,
+        call: dict[str, Any],
+        session: int,
+        body: dict[str, Any],
+        *,
+        will_continue: bool = False,
+        scheduling: str = "WHEN_IDLE",
+    ) -> None:
+        # `scheduling` sits at the FunctionResponse's top level in Google's schema (Vertex
+        # async function calling page, 2026-12-01); the Gemini API guide's examples put it in
+        # `response`. Both, so either reading is met.
+        response: dict[str, Any] = {
+            "id": call.get("id"),
+            "name": call.get("name", self._copy.tool_name),
+            "response": {**body, "scheduling": scheduling},
+            "scheduling": scheduling,
+        }
+        if will_continue:
+            response["willContinue"] = True
+        if session != self._session:  # the call id belongs to a session that is gone
+            log.warning("dropped a Dot answer: its Gemini session was replaced")
+            return
+        if self._ws is not None and not self._ws.closed:
+            await self._ws.send_str(json.dumps({"toolResponse": {"functionResponses": [response]}}))
+
+    async def aclose(self) -> None:
+        self._closed = True
+        tasks = [*self._tasks, *([self._reader] if self._reader else [])]
+        for task in tasks:
+            task.cancel()
+        # Wait for them, so a Dot run in flight is cancelled on Dot's side too.
+        await asyncio.gather(*tasks, return_exceptions=True)
+        if self._ws is not None:
+            with contextlib.suppress(Exception):
+                await self._ws.close()
+        if self._http is not None:
+            await self._http.close()

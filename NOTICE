@@ -1,0 +1,16 @@
+Cadence
+Copyright 2026 Senol Dogan
+
+This product includes software developed by Senol Dogan.
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product bundles Silero VAD (src/cadence/local/models/silero_vad.onnx),
+Copyright (c) 2020-present Silero Team, MIT License, https://github.com/snakers4/silero-vad.
+The full MIT license text is in LICENSES/silero-vad-MIT.txt.
+
+It downloads on first use Smart Turn v3 (pipecat-ai/smart-turn-v3), BSD-2-Clause;
+the model is not bundled.
+
+The listening sounds in src/cadence/local/static/acks/ ("hmm", "hı", one folder per voice)
+were generated with the preset voices of Google's Gemini Live API by local/make_ack_clips.py.
+Regenerate them with that script for your own voice or language.

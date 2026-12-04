@@ -1,0 +1,246 @@
+"""One spoken conversation over one connection: hears, speaks, and gives way when interrupted.
+
+The session owns the three things that have to be fast and exact:
+
+* **what is being said right now.** Speech is sent faster than it plays, so the session tracks
+  when the client's speaker is expected to finish (``playing``), not when the synthesis ended;
+* **giving way.** When the user starts speaking while the agent is playing, the speech task is
+  cancelled and a ``stop`` goes to the client in the same event-loop turn;
+* **what the user heard.** On an interruption it keeps how many seconds of the speech were
+  played and which words that is, so the conversation can say where it was cut.
+
+Judgment (when to say "hı hı", when to take the floor) stays in the pure Cadence core; this
+module only connects audio, the detector and the engines.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass
+
+from . import protocol
+from .engines import TextToSpeech
+from .vad import SpeechDetector, VadEvent
+
+log = logging.getLogger("cadence.local")
+
+SendBytes = Callable[[bytes], Awaitable[None]]
+SendText = Callable[[str], Awaitable[None]]
+
+_BYTES_PER_SECOND = protocol.SPEAKER_RATE * 2
+
+
+@dataclass(frozen=True, slots=True)
+class Interruption:
+    """The agent was cut off: which speech, how long the user heard it, and which words."""
+
+    speech_id: int
+    heard_s: float
+    total_s: float  # audio that had been sent for it when it was cut
+    spoken_text: str = ""  # the words that had been played (the rest was never heard)
+
+
+async def _one(text: str) -> AsyncIterator[str]:
+    yield text
+
+
+class Session:
+    def __init__(
+        self,
+        send_bytes: SendBytes,
+        send_text: SendText,
+        *,
+        detector: SpeechDetector,
+        synth: TextToSpeech,
+        clock: Callable[[], float] = time.monotonic,
+        on_vad: Callable[[VadEvent], None] | None = None,
+        on_interruption: Callable[[Interruption], None] | None = None,
+        barge_in_confirm_s: float = 0.0,
+    ) -> None:
+        self._send_bytes = send_bytes
+        self._send_text = send_text
+        self._detector = detector
+        self._synth = synth
+        self._clock = clock
+        self._on_vad = on_vad
+        self._on_interruption = on_interruption
+        self._speech_id = 0
+        self._task: asyncio.Task[None] | None = None
+        # When the client's playback queue runs dry. Clips and speech share one queue.
+        self._free_at = 0.0
+        # The speech now playing: (start, seconds) of every chunk, and (text, seconds) per piece.
+        self._chunks: list[tuple[float, float]] = []
+        self._pieces: list[tuple[str, float]] = []
+        self._closed = False
+        # Speech that starts while the agent is audible is only a *suspect* until it has lasted
+        # ``barge_in_confirm_s``: the agent's own voice leaking back into the microphone, a
+        # cough or a click is gone by then and must not cut the agent off. Nothing of a suspect
+        # segment reaches ``on_vad`` unless it is confirmed.
+        self._confirm_s = barge_in_confirm_s
+        self._suspect: VadEvent | None = None
+
+    # --- what is playing --------------------------------------------------------------------
+
+    @property
+    def playing(self) -> bool:
+        """The client's speaker is expected to still be playing the agent's speech."""
+        return bool(self._chunks) and self._clock() < self._free_at
+
+    @property
+    def sent_s(self) -> float:
+        return sum(seconds for _, seconds in self._chunks)
+
+    def heard_s(self) -> float:
+        """Seconds of the current speech the speaker has played by now."""
+        now = self._clock()
+        return sum(min(max(now - start, 0.0), seconds) for start, seconds in self._chunks)
+
+    def spoken_text(self) -> str:
+        """The words of the current speech that have been played, cut at a word."""
+        heard = self.heard_s()
+        words: list[str] = []
+        for text, seconds in self._pieces:
+            tokens = text.split()
+            if heard >= seconds - 1e-6:
+                words.extend(tokens)
+                heard -= seconds
+                continue
+            if seconds > 0:
+                words.extend(tokens[: int(len(tokens) * heard / seconds)])
+            break
+        return " ".join(words)
+
+    # --- hearing ----------------------------------------------------------------------------
+
+    @property
+    def _audible(self) -> bool:
+        return self._clock() < self._free_at  # speech or a clip is still playing
+
+    async def feed_mic(self, pcm: bytes) -> None:
+        """Microphone audio from the client. Speech while the agent is playing interrupts it."""
+        if self._closed:
+            return
+        for event in self._detector.push(pcm):
+            await self._on_event(event)
+        suspect = self._suspect
+        if suspect is not None:
+            if not self._audible:  # the agent stopped by itself: this is an ordinary turn
+                self._suspect = None
+                self._deliver(suspect)
+            elif self._detector.audio_time_s - suspect.at_s >= self._confirm_s:
+                self._suspect = None
+                log.info("barge-in confirmed after %.0f ms of speech", self._confirm_s * 1000)
+                await self.interrupt()
+                self._deliver(suspect)
+
+    async def _on_event(self, event: VadEvent) -> None:
+        if event.kind == "start" and self._audible:
+            if self._confirm_s <= 0:
+                await self.interrupt()
+                self._deliver(event)
+            else:
+                self._suspect = event  # decided in ``feed_mic`` once it has lasted long enough
+            return
+        if self._suspect is not None:
+            if event.kind == "end":
+                log.info(
+                    "ignored %.0f ms of speech while the agent was talking",
+                    (event.at_s - self._suspect.at_s) * 1000,
+                )
+                self._suspect = None
+            return  # a pause or resume inside a suspect segment: still undecided
+        self._deliver(event)
+
+    def _deliver(self, event: VadEvent) -> None:
+        if self._on_vad is not None:
+            self._on_vad(event)
+
+    # --- speaking ---------------------------------------------------------------------------
+
+    async def send(self, message: str) -> None:
+        """A control message to the client (state, caption)."""
+        await self._send_text(message)
+
+    async def say(self, text: str) -> int:
+        """Speak ``text``, replacing whatever is playing. Returns the speech id."""
+        return await self.speak(_one(text))
+
+    async def speak(self, pieces: AsyncIterator[str]) -> int:
+        """Speak the pieces one after another, each as soon as it exists, replacing whatever is
+        playing. Returns the speech id."""
+        await self.interrupt(report=False, clips=False)
+        self._speech_id += 1
+        speech_id = self._speech_id
+        self._chunks, self._pieces = [], []
+        self._task = asyncio.create_task(self._speak(speech_id, pieces), name=f"speech-{speech_id}")
+        return speech_id
+
+    async def play_clip(self, pcm: bytes) -> None:
+        """Queue a short pre-rendered sound (a "hı hı"). It is not speech: it does not count as
+        the agent talking, so the user speaking over it interrupts nothing."""
+        if self._closed or not pcm:
+            return
+        self._enqueue_time(len(pcm) / _BYTES_PER_SECOND)
+        await self._send_bytes(pcm)
+
+    def _enqueue_time(self, seconds: float) -> float:
+        start = max(self._clock(), self._free_at)
+        self._free_at = start + seconds
+        return start
+
+    async def _speak(self, speech_id: int, pieces: AsyncIterator[str]) -> None:
+        await self._send_text(protocol.state("speaking"))
+        await self._send_text(protocol.speech("start", speech_id))
+        try:
+            async for text in pieces:
+                piece_s = 0.0
+                async for chunk in self._synth.synthesize(text):
+                    seconds = len(chunk) / _BYTES_PER_SECOND
+                    self._chunks.append((self._enqueue_time(seconds), seconds))
+                    piece_s += seconds
+                    await self._send_bytes(chunk)
+                self._pieces.append((text, piece_s))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("speech synthesis failed")
+        finally:
+            aclose = getattr(pieces, "aclose", None)
+            if aclose is not None:
+                with contextlib.suppress(Exception):
+                    await aclose()
+        await self._send_text(protocol.speech("end", speech_id))
+
+    async def interrupt(self, *, report: bool = True, clips: bool = True) -> Interruption | None:
+        """Stop the speech at once. Returns what was cut, or ``None`` if no speech was playing.
+
+        ``clips`` also stops a pre-rendered sound that is still playing (the user spoke up);
+        a new speech passes ``False`` so that it does not cut the "hmm" in front of it."""
+        was_playing = self.playing
+        was_audible = was_playing or (clips and self._clock() < self._free_at)
+        cut: Interruption | None = None
+        if was_playing:
+            cut = Interruption(self._speech_id, self.heard_s(), self.sent_s, self.spoken_text())
+        task, self._task = self._task, None
+        if task is not None and not task.done():
+            task.cancel()
+        if was_audible:
+            await self._send_text(protocol.stop())  # before anything else: it is the urgent part
+            self._free_at = 0.0  # the client dropped its queue, clips included
+        if task is not None:
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        self._chunks, self._pieces = [], []
+        if cut is not None and report and self._on_interruption is not None:
+            self._on_interruption(cut)
+        return cut
+
+    async def aclose(self) -> None:
+        self._closed = True
+        # The client is usually gone already: telling it to stop is not worth an error.
+        with contextlib.suppress(Exception):
+            await self.interrupt(report=False)

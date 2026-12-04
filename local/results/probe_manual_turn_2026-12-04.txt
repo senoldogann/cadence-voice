@@ -1,0 +1,35 @@
+local/probe_manual_turn.py --turns 6 --rounds 2, 2026-12-04 00:07, Gemini 4 Live, voice Kore
+(copied from the terminal output of that run; last audio byte sent -> first audio byte back)
+
+auto   1157 ms
+auto   935 ms
+auto   1159 ms
+auto   1071 ms
+auto   1039 ms
+auto   922 ms
+== auto: p50 1055 ms, min 922, max 1159 (n=6); barge-in interrupted after 1481 ms (upper bound); load 4.7
+manual 978 ms
+manual 859 ms
+manual 941 ms
+manual 1118 ms
+manual 892 ms
+manual 919 ms
+== manual: p50 930 ms, min 859, max 1118 (n=6); barge-in interrupted after 1482 ms (upper bound); load 5.5
+auto   1130 ms
+auto   870 ms
+auto   1041 ms
+auto   856 ms
+auto   897 ms
+auto   915 ms
+== auto: p50 906 ms, min 856, max 1130 (n=6); barge-in interrupted after 1480 ms (upper bound); load 7.5
+manual 758 ms
+manual 893 ms
+manual 898 ms
+manual 720 ms
+manual 1097 ms
+manual 827 ms
+== manual: p50 860 ms, min 720, max 1097 (n=6); barge-in interrupted after 1482 ms (upper bound); load 8.8
+
+The barge-in figure is the length of the barge-in clip (the check runs after it is sent):
+it shows only that a new activityStart does interrupt a playing answer in manual mode.
+"manual" sends activityEnd the instant the speech ends: the floor for any local turn detector.

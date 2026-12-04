@@ -1,0 +1,24 @@
+{
+  "name": "tr_no_filler_for_a_bare_acknowledgement",
+  "description": "'evet tamam olur peki' needs no 'let me see', even when replies are slow.",
+  "locale": "tr",
+  "seed": 4,
+  "settings": {
+    "opener_enabled": false
+  },
+  "events": [
+    {"type": "reply_latency_measured", "t": 3.0, "latency_ms": 1500},
+    {"type": "reply_latency_measured", "t": 10.0, "latency_ms": 1600},
+    {"type": "user_speech_started", "t": 14.0},
+    {"type": "user_speech_ended", "t": 15.0},
+    {"type": "user_turn_committed", "t": 15.4, "text": "evet tamam olur peki"}
+  ],
+  "expect": {
+    "counts": {
+      "filler": 0
+    },
+    "reasons": {
+      "acknowledgement": 1
+    }
+  }
+}

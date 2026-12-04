@@ -1,0 +1,68 @@
+"""What a speech-to-speech front (``cadence.local.gemini_live``) tells the model and the user.
+
+One ``LiveCopy`` per language and product. ``voice_tr.COPY`` is Dot's Turkish one, ``voice_en.COPY``
+a neutral English start; a project makes its own with ``dataclasses.replace(voice_en.COPY,
+persona=..., tool_name=..., ...)``, so no product phrase has to live in the bridge or in the
+browser client (REVIEW.md rule 2).
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from typing import Any
+
+
+@dataclass(frozen=True, slots=True)
+class Listening:
+    """The words the browser client weighs before a listening sound ("hı hı", "hmm").
+
+    Sent to the page when a session starts (``protocol.listening``); the client holds no
+    language of its own. Patterns are JavaScript regular expressions, used with the ``u`` flag on
+    the lower-cased line (``locale`` lower-cases it).
+    """
+
+    locale: str  # BCP-47 for toLocaleLowerCase ("tr": İ -> i, I -> ı)
+    names: tuple[str, ...]  # what the user calls the assistant ("dot"); naming it is talking to it
+    # A line that opens by calling someone else ("oğlum, ...") gets no listening sound.
+    calls_other: str
+    question_words: tuple[str, ...]  # one of these among the last four words: a question
+    question_suffix: str  # a whole last word that marks a question (Turkish "mi", "mısın")
+
+    def as_message(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+NO_LISTENING_RULES = Listening(
+    locale="en", names=(), calls_other="", question_words=(), question_suffix=""
+)
+
+
+@dataclass(frozen=True, slots=True)
+class LiveCopy:
+    language_code: str  # BCP-47, the voice's language ("tr-TR")
+    persona: str  # the system instruction: who the assistant is and how it talks
+    # The one tool the model may call to hand real work to the host (calendar, mail, a database).
+    tool_name: str
+    tool_description: str
+    tool_request: str  # what the tool's single ``request`` argument holds
+    work_failed: str  # the tool result when the host's work raised
+    work_busy: str  # the tool result when the model asks again while the work runs
+    work_started: str  # first progress line, ``{request}`` is the task
+    work_status: str  # later progress lines, ``{status}`` is the host's own line
+    heard_note: str  # after a cut-in: ``{heard}`` is what the user actually heard
+    unreachable: str  # shown to the user when the model cannot be reached
+    listening: Listening = NO_LISTENING_RULES
+    # Added to the persona when the host gives no ``work``: the tool is not declared then, so the
+    # model must not promise to look things up.
+    no_work: str = ""
+
+    def __post_init__(self) -> None:
+        for field, placeholder in (
+            ("work_started", "{request}"),
+            ("work_status", "{status}"),
+            ("heard_note", "{heard}"),
+        ):
+            if placeholder not in getattr(self, field):
+                raise ValueError(f"LiveCopy.{field} must contain {placeholder}")
+        if not self.tool_name.isidentifier():
+            raise ValueError("LiveCopy.tool_name must be a plain identifier")

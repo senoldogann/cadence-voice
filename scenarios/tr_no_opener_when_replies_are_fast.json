@@ -1,0 +1,24 @@
+{
+  "name": "tr_no_opener_when_replies_are_fast",
+  "description": "A reply expected within 0.6 s needs no bridge.",
+  "locale": "tr",
+  "seed": 4,
+  "settings": {
+    "filler_enabled": false
+  },
+  "events": [
+    {"type": "reply_latency_measured", "t": 3.0, "latency_ms": 300},
+    {"type": "reply_latency_measured", "t": 10.0, "latency_ms": 350},
+    {"type": "user_speech_started", "t": 14.0},
+    {"type": "user_speech_ended", "t": 16.0},
+    {"type": "user_turn_committed", "t": 16.4, "text": "bana yarınki toplantıyı özetler misin"}
+  ],
+  "expect": {
+    "counts": {
+      "opener": 0
+    },
+    "reasons": {
+      "fast_enough": 1
+    }
+  }
+}

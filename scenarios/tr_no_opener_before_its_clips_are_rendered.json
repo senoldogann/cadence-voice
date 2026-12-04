@@ -1,0 +1,20 @@
+{
+  "name": "tr_no_opener_before_its_clips_are_rendered",
+  "description": "A sound that cannot be played from memory yet is not decided, so that no turn is spent on it.",
+  "locale": "tr",
+  "seed": 4,
+  "backchannel_audio_ready": false,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_speech_ended", "t": 2.0},
+    {"type": "user_turn_committed", "t": 2.4, "text": "bana yarınki toplantıyı özetler misin"}
+  ],
+  "expect": {
+    "counts": {
+      "opener": 0
+    },
+    "reasons": {
+      "clips_not_ready": 1
+    }
+  }
+}

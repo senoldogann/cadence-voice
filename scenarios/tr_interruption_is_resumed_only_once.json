@@ -1,0 +1,24 @@
+{
+  "name": "tr_interruption_is_resumed_only_once",
+  "description": "The note applies to the next reply only, not to every later one.",
+  "locale": "tr",
+  "seed": 1,
+  "events": [
+    {"type": "agent_speech_interrupted", "t": 5.0, "spoken_text": "Randevunuzu perşembe günü saat ikiye aldım ve"},
+    {"type": "user_speech_started", "t": 5.2},
+    {"type": "user_speech_ended", "t": 8.4},
+    {"type": "user_turn_committed", "t": 8.9, "text": "dur bir dakika ben cumayı tercih ederim"},
+    {"type": "user_speech_started", "t": 20.0},
+    {"type": "user_speech_ended", "t": 23.0},
+    {"type": "user_turn_committed", "t": 23.4, "text": "tamam o zaman cuma olsun teşekkür ederim"}
+  ],
+  "expect": {
+    "notes": [
+      "resume"
+    ],
+    "reasons": {
+      "resume": 1,
+      "no_interruption": 1
+    }
+  }
+}

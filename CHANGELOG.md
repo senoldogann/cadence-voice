@@ -1,0 +1,48 @@
+# Changelog
+
+## Unreleased
+
+One way in for other projects (docs/INTEGRATION.md).
+
+- `cadence.VoiceAgent(copy, work=...)`: the Gemini Live voice with all of Cadence's turn-taking as one class, with `run()`, `mount(app, prefix)`, `app()`, `load()` and `conversation()`. A work handler is `async (request) -> str`, or `(request, on_status)` to report progress. `authorize(request)` for the host's own check.
+- `LiveCopy` (`cadence.locales.live`): persona, language, tool name and description, every line the model sees and the client's listening words (`Listening`), validated when made. `voice_tr.COPY` (Dot, Turkish) and a neutral `voice_en.COPY`. The browser client holds no language any more.
+- `static/cadence-voice.js`: the page's voice logic (echo filter, barge-in, listening sounds, work murmurs) as a UI-free client, `CadenceVoice({...}).start()`; the demo page is a thin user of it. Assets resolve next to the script, so the voice can be mounted under any prefix.
+- Who may connect: a page of the server itself only under a loopback name (closes DNS rebinding), listed `allowed_origins` (with CORS on `/static`), an Origin-less client only from this machine.
+- Light install: the core has no dependencies; extras `voice` (16 packages, 117 MB), `livekit`, `local`. Before, every install pulled LiveKit Agents and its plugins (96 packages, 484 MB).
+- Silero VAD ships in the package and runs on onnxruntime directly (same probabilities as the LiveKit plugin). Smart Turn's features are numpy (load 3 s to 0.1 s, no transformers), and its model is fetched once into `~/.cache/cadence` against a pinned sha256.
+- `cadence-voice` command (the same as `python -m cadence.local`). `GeminiLiveConversation` takes `copy`, `api_key` and `work` (was `ask_dot`); `PAGE_VOICES` is `DEFAULT_VOICES`. A cached Smart Turn that no longer matches its sha256 is fetched again.
+- Breaking: `pip install cadence-voice` alone no longer installs LiveKit; use the `livekit` extra for the worker. A page served under a non-loopback name must now be in `allowed_origins`.
+
+## 0.4.0
+
+Provider independence: no single vendor, and no more than one key, is required.
+
+- **Provider chains** (`cadence.providers`): speech-to-text, language model and text-to-speech are each an ordered chain of `vendor:model` entries (`CADENCE_STT`, `CADENCE_LLM`, `CADENCE_TTS`). An entry without credentials is skipped, so a chain can list every provider you might want and still run on one key; several usable entries run behind LiveKit's `FallbackAdapter`, with a log line when a provider drops out or comes back.
+- Vendors: LiveKit Inference (one LiveKit key for all three kinds), Deepgram, Cartesia, OpenAI, Anthropic, Ollama and any OpenAI-compatible server on your own machine (`local`). Adding a vendor is one factory function and one registry line.
+- Profiles: `cloud` (default) and `local` (nothing leaves the machine).
+- `deploy/local/` and `make local-up`: an open-source LiveKit server and a Speaches server (faster-whisper and Piper) in Docker, plus Ollama for the model; `CADENCE_PROFILE=local` sends nothing to a vendor. A synthetic call through the Docker LiveKit server worked (one of two first attempts was not dispatched); the language model, Piper and Whisper small each answered correctly alone but the speech models are far too slow on a CPU-only Docker VM that shares a busy laptop (see docs/PROVIDERS.md).
+- LiveKit Inference credentials: `LIVEKIT_INFERENCE_API_KEY` and `..._SECRET`, or the project's own key when `LIVEKIT_URL` is a `*.livekit.cloud` host. A self-hosted server's dev key is rejected by the inference gateway, so such entries are skipped instead of failing mid-call.
+- `cadence-doctor` (`make doctor`, `LIVE=1` for real requests, `--timeout` for slow local models; probes run side by side and a model slower than LiveKit's 5 s limit counts as failed): shows which providers will run and which keys are missing, checks local servers, and probes every provider live, including a TTS-to-STT loopback in the configured language.
+- Plugins are imported in `prewarm`, not during the first call: importing the Anthropic SDK inside a call held the event loop for 4.6 s.
+- `tools/e2e_call.py`: a synthetic caller that joins a real LiveKit room and measures greeting, first-audio latency and barge-in. `tools/measure_llm_ttft.py`: time to first token of candidate models with the real persona.
+- Breaking: `CADENCE_STT_MODEL`, `CADENCE_LLM_MODEL` and `CADENCE_TTS_MODEL` are replaced by the chains above; `cadence.agent.build_session` now returns the session and a `Pipeline`. `Locale` gained the required `probe_phrase` field.
+- Tests run with a clean provider environment (a developer's `.env` no longer changes results).
+
+## 0.3.0
+
+First structured release of the project (earlier work was a single prototype script).
+
+- Pure conversation core: events, actions, policy, coordinator, pace tracking, discourse markers.
+- Language packs for Turkish and English; a language is one file.
+- Backchannels from pre-rendered clips on a separate audio track; never after a question; empathy and interest variants.
+- Latency-aware fillers; bot-system call fillers only when the call is actually slow.
+- Resume-after-interruption note for the model; floor-taking once per monologue, with the user's words handed to the model and tools disabled.
+- Pace mirroring measured on actual speech, announced only when the class changes and applied to the standing instructions.
+- Filler policy fed with filler-independent pipeline latency, so it cannot lock itself on.
+- Negation-aware (directional, clause-bounded), collision-safe emotion lexicons; Turkish question particles in every person and tense.
+- Resilient HTTP bot bridge (connection pool, timeout, bounded retry, cancellation).
+- Session recorder and replay simulator with 44 scenarios (`cadence-eval`) and a test that every decision reason is pinned by one.
+- Latency breakdown from LiveKit metrics with a p95 gate (`cadence-latency`).
+- Typed, validated settings with a typo guard for `CADENCE_*` variables.
+- Apache-2.0 license.
+- CI (ruff, mypy --strict, pytest with coverage gate, scenario replay), Dockerfile, demo web client.

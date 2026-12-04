@@ -1,0 +1,22 @@
+{
+  "name": "tr_good_news_gets_interest",
+  "description": "Good news is answered with interest.",
+  "locale": "tr",
+  "seed": 3,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 4.0, "text": "bugün işte terfi aldım", "final": true},
+    {"type": "user_speech_ended", "t": 4.5}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 1
+    },
+    "functions": [
+      "interest"
+    ],
+    "reasons": {
+      "positive_cue": 1
+    }
+  }
+}

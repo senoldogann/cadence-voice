@@ -1,0 +1,19 @@
+{
+  "name": "tr_final_segment_after_the_user_went_quiet_is_not_a_boundary",
+  "description": "VAD already closed the segment: the turn is probably over and a reply is coming.",
+  "locale": "tr",
+  "seed": 1,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_speech_ended", "t": 5.0},
+    {"type": "user_transcript", "t": 5.2, "text": "dün akşam arkadaşımla buluşmaya gittim", "final": true}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 0
+    },
+    "reasons": {
+      "user_quiet": 1
+    }
+  }
+}

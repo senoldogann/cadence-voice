@@ -1,0 +1,21 @@
+{
+  "name": "tr_takeover_can_happen_again_after_the_agent_spoke",
+  "description": "Once the agent has spoken, a later monologue is a new one.",
+  "locale": "tr",
+  "seed": 2,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_turn_limit_exceeded", "t": 30.0, "transcript": ""},
+    {"type": "agent_state_changed", "t": 31.0, "state": "speaking"},
+    {"type": "agent_state_changed", "t": 35.0, "state": "listening"},
+    {"type": "user_turn_limit_exceeded", "t": 65.0, "transcript": ""}
+  ],
+  "expect": {
+    "counts": {
+      "takeover": 2
+    },
+    "reasons": {
+      "taken": 2
+    }
+  }
+}

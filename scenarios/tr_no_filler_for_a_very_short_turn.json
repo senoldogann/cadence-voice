@@ -1,0 +1,24 @@
+{
+  "name": "tr_no_filler_for_a_very_short_turn",
+  "description": "Two words are answered at once, even when replies are slow.",
+  "locale": "tr",
+  "seed": 4,
+  "settings": {
+    "opener_enabled": false
+  },
+  "events": [
+    {"type": "reply_latency_measured", "t": 3.0, "latency_ms": 1500},
+    {"type": "reply_latency_measured", "t": 10.0, "latency_ms": 1600},
+    {"type": "user_speech_started", "t": 14.0},
+    {"type": "user_speech_ended", "t": 14.8},
+    {"type": "user_turn_committed", "t": 15.2, "text": "saat kaç"}
+  ],
+  "expect": {
+    "counts": {
+      "filler": 0
+    },
+    "reasons": {
+      "short_turn": 1
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "tr_no_filler_without_latency_history",
+  "description": "A cold start never produces a filler: two measurements are needed first.",
+  "locale": "tr",
+  "seed": 4,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_speech_ended", "t": 2.0},
+    {"type": "user_turn_committed", "t": 2.4, "text": "bana yarınki toplantıyı özetler misin"}
+  ],
+  "expect": {
+    "counts": {
+      "filler": 0
+    },
+    "reasons": {
+      "no_latency_history": 1
+    }
+  }
+}

@@ -1,0 +1,32 @@
+# Everything a call needs except the language model, on your own machine (docs/PROVIDERS.md).
+#
+#   docker compose -f deploy/local/compose.yaml up -d
+#   deploy/local/pull_models.sh          # one-time model downloads
+#   ollama pull gemma3:4b                # the language model runs in Ollama, outside Docker
+#   cp deploy/local/env.local .env && make doctor LIVE=1
+#
+# livekit: the open-source LiveKit server (Apache-2.0) in development mode, keys devkey / secret.
+#          Development mode is for your own machine only: never expose it to a network.
+# speaches: one OpenAI-compatible server for speech-to-text (faster-whisper) and text-to-speech
+#          (Piper). The CPU image works everywhere; on a Linux GPU host use :latest-cuda with
+#          `gpus: all` and the speech-to-text will be several times faster.
+services:
+  livekit:
+    image: livekit/livekit-server:v1.13.11
+    command: ["--dev", "--bind", "0.0.0.0", "--node-ip", "127.0.0.1"]
+    ports:
+      - "127.0.0.1:7880:7880" # signalling (HTTP and WebSocket)
+      - "127.0.0.1:7881:7881" # WebRTC over TCP
+      - "127.0.0.1:7882:7882/udp" # WebRTC over UDP
+    restart: unless-stopped
+
+  speaches:
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - hf-hub-cache:/home/ubuntu/.cache/huggingface/hub
+    restart: unless-stopped
+
+volumes:
+  hf-hub-cache:

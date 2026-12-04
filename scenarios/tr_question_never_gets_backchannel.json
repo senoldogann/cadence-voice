@@ -1,0 +1,20 @@
+{
+  "name": "tr_question_never_gets_backchannel",
+  "description": "After a question the user waits for an answer, not for encouragement.",
+  "locale": "tr",
+  "seed": 1,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 4.5, "text": "bu akşam hava nasıl olacak acaba", "final": true},
+    {"type": "user_transcript", "t": 9.0, "text": "yarın bize gelir misin", "final": true},
+    {"type": "user_speech_ended", "t": 9.5}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 0
+    },
+    "reasons": {
+      "question": 2
+    }
+  }
+}

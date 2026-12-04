@@ -1,0 +1,23 @@
+{
+  "name": "tr_interruption_is_resumed",
+  "description": "The user cuts the agent off mid-point; the next reply is told to come back to it.",
+  "locale": "tr",
+  "seed": 1,
+  "events": [
+    {"type": "agent_speech_interrupted", "t": 5.0, "spoken_text": "Randevunuzu perşembe günü saat ikiye aldım ve"},
+    {"type": "user_speech_started", "t": 5.2},
+    {"type": "user_speech_ended", "t": 8.4},
+    {"type": "user_turn_committed", "t": 8.9, "text": "dur bir dakika ben cumayı tercih ederim"}
+  ],
+  "expect": {
+    "notes": [
+      "resume"
+    ],
+    "counts": {
+      "context_note": 1
+    },
+    "reasons": {
+      "resume": 1
+    }
+  }
+}

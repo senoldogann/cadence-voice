@@ -1,0 +1,19 @@
+{
+  "name": "en_opener_on_a_cold_start",
+  "description": "The opener works the same way in English.",
+  "locale": "en",
+  "seed": 4,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_speech_ended", "t": 2.0},
+    {"type": "user_turn_committed", "t": 2.4, "text": "can you summarize tomorrow's meeting for me"}
+  ],
+  "expect": {
+    "counts": {
+      "opener": 1
+    },
+    "reasons": {
+      "cold_start": 1
+    }
+  }
+}

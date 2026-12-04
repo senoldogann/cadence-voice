@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>My shop</title>
+<h1>My shop</h1>
+<button id="talk">Talk</button> <span id="state"></span>
+<div id="captions" style="white-space: pre-line"></div>
+<script src="/voice/static/cadence-voice.js"></script>
+<script>
+  const state = document.getElementById('state');
+  const captions = document.getElementById('captions');
+  const voice = CadenceVoice({
+    onState: (s) => { state.textContent = s; },
+    onCaption: (who, text, final) => {
+      if (final) captions.insertAdjacentText('beforeend', who + ': ' + text + '\n');
+    },
+    onClose: () => { voice.stop(); state.textContent = 'disconnected'; },
+  });
+  document.getElementById('talk').onclick = () => voice.start();
+</script>

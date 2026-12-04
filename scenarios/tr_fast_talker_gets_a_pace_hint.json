@@ -1,0 +1,19 @@
+{
+  "name": "tr_fast_talker_gets_a_pace_hint",
+  "description": "15 words in 4 s (3.75 words/s): the agent is told to be short and quick.",
+  "locale": "tr",
+  "seed": 5,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_speech_ended", "t": 4.0},
+    {"type": "user_turn_committed", "t": 4.4, "text": "yarın sabah dokuzda ofise gelip raporu teslim etmem lazım ama yolda trafik olabilir diye endişeleniyorum"}
+  ],
+  "expect": {
+    "paces": [
+      "fast"
+    ],
+    "reasons": {
+      "fast": 1
+    }
+  }
+}

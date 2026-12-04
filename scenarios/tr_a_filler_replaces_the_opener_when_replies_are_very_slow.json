@@ -1,0 +1,23 @@
+{
+  "name": "tr_a_filler_replaces_the_opener_when_replies_are_very_slow",
+  "description": "Above the filler trigger the spoken filler covers the wait, and the opener stays out of its way.",
+  "locale": "tr",
+  "seed": 4,
+  "events": [
+    {"type": "reply_latency_measured", "t": 3.0, "latency_ms": 2000},
+    {"type": "reply_latency_measured", "t": 10.0, "latency_ms": 2200},
+    {"type": "user_speech_started", "t": 14.0},
+    {"type": "user_speech_ended", "t": 16.0},
+    {"type": "user_turn_committed", "t": 16.4, "text": "bana yarınki toplantıyı özetler misin"}
+  ],
+  "expect": {
+    "counts": {
+      "filler": 1,
+      "opener": 0
+    },
+    "reasons": {
+      "slow_replies": 1,
+      "filler_instead": 1
+    }
+  }
+}

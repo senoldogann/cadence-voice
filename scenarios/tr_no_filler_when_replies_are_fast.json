@@ -1,0 +1,24 @@
+{
+  "name": "tr_no_filler_when_replies_are_fast",
+  "description": "Fast replies need no filler; adding one would only delay the answer.",
+  "locale": "tr",
+  "seed": 4,
+  "settings": {
+    "opener_enabled": false
+  },
+  "events": [
+    {"type": "reply_latency_measured", "t": 3.0, "latency_ms": 380},
+    {"type": "reply_latency_measured", "t": 10.0, "latency_ms": 450},
+    {"type": "user_speech_started", "t": 14.0},
+    {"type": "user_speech_ended", "t": 16.0},
+    {"type": "user_turn_committed", "t": 16.4, "text": "bana yarınki toplantıyı özetler misin"}
+  ],
+  "expect": {
+    "counts": {
+      "filler": 0
+    },
+    "reasons": {
+      "fast_enough": 1
+    }
+  }
+}

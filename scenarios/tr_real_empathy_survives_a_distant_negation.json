@@ -1,0 +1,19 @@
+{
+  "name": "tr_real_empathy_survives_a_distant_negation",
+  "description": "'kötü bir gün geçirdim ama hasta değilim': the bad day is still bad news.",
+  "locale": "tr",
+  "seed": 3,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 4.0, "text": "kötü bir gün geçirdim ama hasta değilim", "final": true},
+    {"type": "user_speech_ended", "t": 4.5}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 1
+    },
+    "functions": [
+      "empathy"
+    ]
+  }
+}

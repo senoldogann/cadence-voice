@@ -1,0 +1,24 @@
+{
+  "name": "tr_bad_news_gets_empathy",
+  "description": "Heavy news is answered with an empathetic sound, not a neutral 'evet'.",
+  "locale": "tr",
+  "seed": 3,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 4.0, "text": "bugün işte çok kötü bir gün geçirdim", "final": true},
+    {"type": "user_transcript", "t": 10.0, "text": "ve bir de arabam bozuldu", "final": true},
+    {"type": "user_speech_ended", "t": 10.5}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 2
+    },
+    "functions": [
+      "empathy",
+      "empathy"
+    ],
+    "reasons": {
+      "negative_cue": 2
+    }
+  }
+}

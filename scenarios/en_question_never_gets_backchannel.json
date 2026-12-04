@@ -1,0 +1,20 @@
+{
+  "name": "en_question_never_gets_backchannel",
+  "description": "Questions are recognised by their first word when the transcript has no '?'.",
+  "locale": "en",
+  "seed": 1,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 4.5, "text": "do you think it will rain tomorrow", "final": true},
+    {"type": "user_transcript", "t": 10.5, "text": "how should I tell her about this", "final": true},
+    {"type": "user_speech_ended", "t": 11.0}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 0
+    },
+    "reasons": {
+      "question": 2
+    }
+  }
+}

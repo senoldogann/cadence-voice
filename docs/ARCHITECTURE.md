@@ -1,0 +1,85 @@
+# Architecture
+
+Cadence has two layers with one narrow seam between them.
+
+```
+              ┌────────────────────────────── core (pure Python) ──────────────────────────────┐
+LiveKit  ──►  │  events ──► TurnCoordinator ──► actions                                         │  ──►  LiveKit
+(adapter)     │                 │                                                               │      (adapter)
+              │                 ├── policy   (whether, which; returns a reason with every verdict)│
+              │                 ├── pace     (user speaking rate)                                │
+              │                 └── locales  (phrases, prompts, lexicons per language)           │
+              └─────────────────────────────────────────────────────────────────────────────────┘
+```
+
+## The core
+
+| Module | Responsibility |
+|---|---|
+| `events.py` | Immutable input records (`UserSpeechStarted`, `UserTranscript`, `UserTurnCommitted`, ...). JSON round-trip for recording. |
+| `actions.py` | Immutable output records: `Backchannel`, `Filler`, `Takeover`, `ContextNote` (one-shot resume instruction), `PaceChanged` (standing style). |
+| `policy.py` | Pure decisions: `decide_backchannel`, `decide_filler`, `decide_resume`, `decide_pace_change`, `decide_takeover`. Each returns a verdict **and its reason**. |
+| `coordinator.py` | `TurnCoordinator.handle(event) -> list[Action]`. Owns the per-turn state (floor held since, segment accumulation, backchannel budget, takeover gate, interrupted text, reply latencies); delegates every judgment to `policy`. Keeps a bounded `trace` of decisions, including the decisions *not* to act. A failing observer is logged and never blocks the actions. |
+| `pace.py` | Moving average of words per second of actual speech. |
+| `markers.py` | What a discourse marker is *for* (`MarkerFunction`), and `MarkerPicker`, which never repeats itself back to back. |
+| `locales/` | Everything language-specific. No language string lives outside this package. |
+| `settings.py` | One typed, validated, environment-overridable settings object. |
+
+The core never reads a clock, opens a socket or plays a sound. The same event stream therefore always produces the same actions, which is what makes replay testing possible.
+
+## The adapters
+
+| Module | Responsibility |
+|---|---|
+| `agent.py` | Translates LiveKit events into core events, carries out core actions, builds the `AgentSession`. Deliberately thin. |
+| `backchannel_audio.py` | Renders backchannel phrases once through the TTS (cached per worker process) and mixes a clip onto a background-audio track on demand. |
+| `providers/` | `spec.py` (pure): which STT, LLM and TTS providers a call may use, as ordered `vendor:model` chains, resolved against the available credentials. `build.py`: turns a chain into LiveKit objects (one factory per vendor) and wraps several usable entries in LiveKit's `FallbackAdapter`. See [PROVIDERS.md](PROVIDERS.md). |
+| `doctor.py` | `cadence-doctor`: what the configuration would run, whether local servers answer and, with `--live`, one real request per provider (including a TTS-to-STT loopback). |
+| `backend.py` | The bridge to your bot system (`BotBackend` protocol, `HttpBackend`, `EchoBackend`, slow-call filler helper). |
+| `recorder.py` | Observer that writes events and actions as JSONL; `load_events` reads them back. |
+| `metrics.py` | Latency breakdown from LiveKit's per-message metrics, JSONL log, summary and CI gate. |
+| `simulation.py` | The replay engine and the `cadence-eval` CLI. |
+
+## Data flow of one user turn
+
+1. VAD reports speech: `UserSpeechStarted`. The coordinator notes when the user took the floor and starts counting actual speech time.
+2. STT emits a final segment: `UserTranscript(final=True)`, passed through untouched. The **core** decides what it means: if VAD has already closed the speech segment the turn is probably over and a reply is on its way, so nothing is done (`user_quiet`). Otherwise the segment is added to the clause being spoken (accumulated up to the end of the sentence, last 14 words).
+3. `policy.decide_backchannel` checks, in order: enabled, agent silent, user held the floor long enough, per-turn cap, cooldown, clause long enough, not a question (clause *or* latest segment), then picks the function: empathy for bad news, interest for good news, otherwise continue. The first failing check is the recorded reason. If the clips are not rendered yet the decision is `no_audio` and no budget is spent.
+4. A `Backchannel` action makes the adapter play the pre-rendered clip on the background track. The clip is stopped the moment the agent starts speaking.
+5. The turn detector commits the turn: `UserTurnCommitted`. The coordinator may answer with a `Filler` (only if recent replies were slow), a `ContextNote` (the user cut the agent off) and a `PaceChanged` (the user's tempo class changed). The adapter says the filler, adds the note to this reply's context and updates the agent's standing instructions for a pace change.
+6. When the reply finishes, LiveKit's message metrics become a `ReplyLatencyMeasured` event for the *next* turn. The value is the pipeline latency, never the end-to-end one when a filler played, so a filler cannot teach the policy that the system is slow. LiveKit splits the numbers over two messages: the assistant's report carries the LLM first-token and TTS first-byte times, the *user's* carries the end-of-turn delay; the adapter pairs them.
+7. If the user keeps talking past the limit, LiveKit raises the turn-limit event. The core takes the floor once per monologue (`Takeover`); the adapter says the phrase without allowing interruption and asks the model to reply to the monologue's transcript with tools disabled.
+
+## Design decisions
+
+**Backchannels live on their own audio track.** `session.say("mm-hmm")` would flip the agent to *speaking*, compete with the real reply, be treated as the agent talking over the user and end up in the chat history. A clip on the background track does none of that and has zero synthesis latency at play time.
+
+**Fillers depend on measured latency, and on a latency the filler cannot inflate.** A filler before every answer is a delay, not a feature. The coordinator keeps the median of the last few reply latencies and only asks for a filler when that median exceeds the trigger; it needs two measurements first, so a cold start never produces one. LiveKit's end-to-end latency includes the playout of a filler that precedes the reply, so feeding it back would lock the filler on for good; the adapter feeds back the sum of the pipeline stages instead and skips turns where nothing trustworthy is available.
+
+**Pace is a standing style, not a per-turn note.** Editing the turn context invalidates LiveKit's preemptive generation for that turn. A fast or slow talker would pay that on every turn, so the pace hint is announced only when the class changes and is written into the agent's instructions instead. The price: it takes effect from the next reply, not the one being prepared when the change is detected.
+
+**Every decision carries a reason.** The reason ends up in `Coordinator.trace` and in scenario expectations, so "why did it stay silent here?" has an answer in logs and in tests, and a test reads the syntax tree to prove that no reason is left without a scenario.
+
+**Negation has a direction.** English negates before the cue ("not tired"), Turkish after it ("yorgun değil", "sorun yok"); each locale declares its window, and a window never crosses a comma.
+
+**Pace is measured on speech, not on the wall clock.** A thoughtful speaker who pauses between clauses is not a slow speaker. Speech time is summed over VAD segments.
+
+**Stale turns are dropped.** A turn that never committed (noise, a false start) must not make the next turn look long. A gap longer than the maximum endpointing delay plus one second starts a new turn.
+
+**Language is data.** `Locale` is a frozen dataclass that validates itself at construction. A new language cannot be registered half-finished.
+
+## Extension points
+
+- **New language:** [ADDING_A_LANGUAGE.md](ADDING_A_LANGUAGE.md).
+- **New runtime** (another framework instead of LiveKit): rewrite `agent.py`; the core does not change.
+- **New bot transport** (MCP, gRPC, in-process): implement `BotBackend.ask`.
+- **New behavior:** add an event or action type, a pure function in `policy.py`, a branch in `TurnCoordinator`, and a scenario that pins it.
+
+## Known limits
+
+- Backchannel timing relies on STT final segments and VAD state. Clause boundaries without prosody are an approximation; a model trained on real Turkish dialogue would do better (see the roadmap in the README).
+- Emotion detection is a stem lexicon, not a classifier. It errs toward the neutral "continue" sound.
+- The interrupted text handed back to the model is an estimate of what the user *heard*: LiveKit does not expose the unspoken remainder, and for languages where Cartesia has no word timestamps (Turkish on `sonic` models) it is derived from the speaking rate. The prompt says "roughly".
+- STT segments arrive at every small pause. Accumulation helps, but the first fragment of a split question can still earn a backchannel.
+- A resume note edits the turn context and so costs that turn its preemptive reply.
+- Live-call behavior (feel, echo, the 700 ms target) has not been measured yet.

@@ -1,0 +1,21 @@
+{
+  "name": "tr_backchannel_waits_until_the_clips_are_rendered",
+  "description": "No budget is spent on a backchannel the user could not hear yet.",
+  "locale": "tr",
+  "seed": 1,
+  "backchannel_audio_ready": false,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 4.0, "text": "dün akşam arkadaşımla buluşmaya gittim", "final": true},
+    {"type": "user_transcript", "t": 10.0, "text": "dün akşam arkadaşımla buluşmaya gittim", "final": true},
+    {"type": "user_speech_ended", "t": 10.5}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 0
+    },
+    "reasons": {
+      "no_audio": 2
+    }
+  }
+}

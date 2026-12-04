@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cadence voice demo</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { max-width: 26rem; margin: 4rem auto; padding: 0 1rem; text-align: center; }
+    button { font-size: 1.15rem; padding: .8rem 1.8rem; border-radius: .6rem; cursor: pointer; }
+    #status { margin-top: 1.2rem; min-height: 1.5rem; }
+    .dot { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; margin-right: .4rem; background: #888; }
+    .dot.agent { background: #2f9e44; }
+    .dot.user { background: #1c7ed6; }
+  </style>
+</head>
+<body>
+  <h1>Talk to the agent</h1>
+  <p>Use headphones for the cleanest result. The page asks for your microphone.</p>
+  <button id="toggle" type="button">Start conversation</button>
+  <p id="status" role="status" aria-live="polite"><span class="dot"></span><span id="status-text">Ready</span></p>
+
+  <script src="https://cdn.jsdelivr.net/npm/livekit-client@2.26.2/dist/livekit-client.umd.min.js"
+          integrity="sha384-ZrKjU9ULBPICOxqGHDfsyEAoLG0E4n77bGyLEOUUY016H9IrUevRgvF5oKF3yQhc"
+          crossorigin="anonymous"></script>
+  <script>
+    const { Room, RoomEvent, Track } = LivekitClient;
+    const button = document.getElementById("toggle");
+    const dot = document.querySelector(".dot");
+    const statusText = document.getElementById("status-text");
+    let room = null;
+
+    function show(text, who = "") {
+      statusText.textContent = text;
+      dot.className = "dot " + who;
+    }
+
+    async function start() {
+      button.disabled = true;
+      show("Connecting...");
+      try {
+        const response = await fetch("/api/token");
+        if (!response.ok) throw new Error("token server answered " + response.status);
+        const { url, token } = await response.json();
+
+        room = new Room({
+          audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
+        room.on(RoomEvent.TrackSubscribed, (track) => {
+          if (track.kind === Track.Kind.Audio) document.body.appendChild(track.attach());
+        });
+        room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
+          if (!room) return;
+          const agentSpeaking = speakers.some((s) => s !== room.localParticipant);
+          const userSpeaking = speakers.includes(room.localParticipant);
+          if (agentSpeaking) show("Agent is speaking", "agent");
+          else if (userSpeaking) show("You are speaking", "user");
+          else show("Listening");
+        });
+        room.on(RoomEvent.Disconnected, stop);
+
+        await room.connect(url, token);
+        await room.localParticipant.setMicrophoneEnabled(true);
+        button.textContent = "End conversation";
+        show("Connected: just talk");
+      } catch (error) {
+        show("Could not start: " + error.message);
+        await stop(false);
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    async function stop(announce = true) {
+      const current = room;
+      room = null;
+      if (current) await current.disconnect();
+      document.querySelectorAll("audio").forEach((el) => el.remove());
+      button.textContent = "Start conversation";
+      if (announce) show("Conversation ended");
+    }
+
+    button.addEventListener("click", () => (room ? stop() : start()));
+  </script>
+</body>
+</html>

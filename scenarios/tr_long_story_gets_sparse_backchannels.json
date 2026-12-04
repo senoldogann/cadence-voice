@@ -1,0 +1,40 @@
+{
+  "name": "tr_long_story_gets_sparse_backchannels",
+  "description": "A 12 s story: quiet 'mm-hmm' at spaced-out clause boundaries, never in a burst; short STT segments are accumulated into one clause.",
+  "locale": "tr",
+  "seed": 7,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 2.0, "text": "dün akşam işten çıkınca", "final": true},
+    {"type": "user_speech_ended", "t": 3.4},
+    {"type": "user_speech_started", "t": 4.0},
+    {"type": "user_transcript", "t": 4.0, "text": "arkadaşımla buluşmaya gittim", "final": true},
+    {"type": "user_speech_ended", "t": 6.4},
+    {"type": "user_speech_started", "t": 7.0},
+    {"type": "user_transcript", "t": 7.0, "text": "orada eski bir arkadaşı gördük", "final": true},
+    {"type": "user_speech_ended", "t": 9.0},
+    {"type": "user_speech_started", "t": 9.6},
+    {"type": "user_transcript", "t": 9.6, "text": "uzun zamandır görüşmemiştik", "final": true},
+    {"type": "user_transcript", "t": 12.0, "text": "çok eski günleri konuştuk", "final": true},
+    {"type": "user_speech_ended", "t": 12.0},
+    {"type": "user_turn_committed", "t": 12.5, "text": "dün akşam işten çıkınca arkadaşımla buluşmaya gittim orada eski bir arkadaşı gördük uzun zamandır görüşmemiştik çok eski günleri konuştuk"}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 2,
+      "filler": 0,
+      "takeover": 0
+    },
+    "functions": [
+      "continue",
+      "continue"
+    ],
+    "reasons": {
+      "too_early": 1,
+      "cooldown": 2,
+      "clause_boundary": 2
+    },
+    "notes": [],
+    "paces": []
+  }
+}

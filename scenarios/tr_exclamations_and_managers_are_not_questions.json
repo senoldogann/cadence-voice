@@ -1,0 +1,27 @@
+{
+  "name": "tr_exclamations_and_managers_are_not_questions",
+  "description": "'ne yazık ki ...' is an exclamation and 'müdür' (manager) is not the particle 'mü' + 'dür': neither may silence the backchannel.",
+  "locale": "tr",
+  "seed": 3,
+  "settings": {
+    "backchannel_cooldown_s": 0.0
+  },
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 4.0, "text": "ne yazık ki çok kötü bir haber aldım", "final": true},
+    {"type": "user_transcript", "t": 8.0, "text": "geçen yıl okulu yeni müdür yönetti", "final": true},
+    {"type": "user_speech_ended", "t": 8.5}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 2
+    },
+    "functions": [
+      "empathy",
+      "continue"
+    ],
+    "reasons": {
+      "question": 0
+    }
+  }
+}

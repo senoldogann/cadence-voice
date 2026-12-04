@@ -1,0 +1,26 @@
+local/probe_yield_live.py --rounds 3, 2026-12-04 13:47 (branch) and 13:48 (base e1e57e2, worktree, port 18780)
+Times are ms from the start of the user's words ("Evet." 239 ms; "Dur bir saniye, aslında Ankara'yı soracaktım." 3322 ms).
+
+BRANCH (pause, decide locally, resume or stop; heard note)
+== round 1: {"backchannel_ms": 239, "after_backchannel": [[235, "pause"], [576, "resume"]], "cut_ms": 3322, "after_cut": [[274, "pause"], [875, "stop"], [1042, "stop"]], "new_answer_after_cut_end_ms": 876, "answer_before": "Valla, uzun uzun anlatmaya kalksak sabaha kadar bitiremeyiz. Byzantion", "answer_after": "Hadi ya, tüh! Neyse, Ankara'nın tarihi de az buz değil hani;"}
+== round 2: {"backchannel_ms": 239, "after_backchannel": [[214, "pause"], [574, "resume"]], "cut_ms": 3322, "after_cut": [[374, "pause"], [974, "stop"], [1178, "stop"]], "new_answer_after_cut_end_ms": 1041, "answer_before": "Oho, uzun mevzu! Yani Byzantion'dan başlayıp günümüze gelmek", "answer_after": "Hadi ya, tüh! Neyse, Ankara'nın tarihi de Cumhuriyet'le parlayan, bambaşka bir mevzu"}
+== round 3: {"backchannel_ms": 239, "after_backchannel": [[199, "pause"], [579, "resume"]], "cut_ms": 3322, "after_cut": [[279, "pause"], [878, "stop"], [1222, "stop"]], "new_answer_after_cut_end_ms": 1095, "answer_before": "Uf, baştan alırsak bayağı uzun hikaye valla. Yani Byzantion'dan", "answer_after": "Hadi ya? İyi ki böldün o zaman. Boşuuna İstanbul'la vakit kaybetmeyelim. Ee, ne merak"}
+server log: "a short sound under Dot's voice (340/360/380 ms); Dot goes on" x3; "the user heard 70 of 106 / 78 of 108 / 90 of 112 characters of the cut answer"
+
+BASE (Google told at once)
+== round 1: {"backchannel_ms": 239, "after_backchannel": [[222, "pause"], [406, "stop"]], "cut_ms": 3322, "after_cut": [[261, "pause"], [475, "stop"]], "new_answer_after_cut_end_ms": 992, "answer_before": "Valla, neresinden başlasak ki? Bizans'ından Osmanlı'sına, taşın toprağın", "answer_after": "Hadi ya! Olsun, Ankara'nın da yeri ayrı. Ondan bahsedelim o zaman."}
+== round 2: {"backchannel_ms": 239, "after_backchannel": [[227, "pause"], [489, "stop"]], "cut_ms": 3322, "after_cut": [[265, "pause"], [561, "stop"]], "new_answer_after_cut_end_ms": 1097, "answer_before": "Valla, şimdi baştan alsak burası bayağı karışık.", "answer_after": "Hadi ya, desene baştan aldık konuyu. Olsun, Ankara'nın da Cumhuriyet'le gelen bambaşka"}
+== round 3: {"backchannel_ms": 239, "after_backchannel": [[190, "pause"], [449, "stop"]], "cut_ms": 3322, "after_cut": [[268, "pause"], [451, "stop"]], "new_answer_after_cut_end_ms": 990, "answer_before": "Valla, şimdi baştan alsak, Byzantion'dan beri sayfalarca sürer. Ama", "answer_after": "Hah, iyi oldu söylediğin. İstanbul'u bir kenara bırakıp Ankara'ya odaklanalım o zaman. Cumhuriyetin"}
+(the base page had no `pause`: it ducked to 0.25; the probe logs its gate reaction the same way)
+
+local/probe_heard_note.py --rounds 2, 2026-12-04 ~13:40 (straight to Gemini Live, manual turns, ~3.5 s of answer generated, "Pardon, en son ne dedin? Kaçırdım.")
+== note: heard …"Valla, İstanbul'un" | unheard "tarihi öyle iki dakikada, üstünkörü…" | reply "Yok, bir şey demedim, lafım yarım kaldıydı. İstanbul'un tarihi öyle iki dakikada anlatılacak gibi değil, derya deniz yani."
+== none: heard …"Uzun uzun anlatırım da," | unheard "oturup burada ansiklopedi gibi sayfa…" | reply "Ansiklopedi gibi okumayalım dedim, sıkılırsın diye düşündüm. ..."  (quotes what was not heard)
+== note: heard …"Valla şimdi uzun uzun" | unheard "anlatmaya kalksam, oturup ciltler…" | reply "Şey diyordum, uzun uzun anlatmaya kalksam, buradan köye yol olur. ..."
+== none: heard …"Valla, İstanbul'un" | unheard "tarihi öyle oturup beş dakikada anlatılacak…" | reply "Yok bir şey, lafın yarısında kaldıydı, onu diyorum."  (evades)
+errors: none, socket never closed (clientContent with turnComplete false after activityStart is accepted)
+
+AFTER REVIEW FIXES (13:58, server restarted on the fixed tree), same probe, 3 rounds:
+"Evet.": pause 188/246/239 ms, resume 589/567/579 ms, 0 stops (0 of 3 cuts)
+cut: pause 206/245/278 ms, stop 808/843/879 ms; answer 976/1074/857 ms after the user ended
+server log: heard 84 of 111, 71 of 126, 91 of 114 characters

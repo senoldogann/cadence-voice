@@ -1,0 +1,31 @@
+{
+  "name": "tr_negation_may_come_after_a_noun",
+  "description": "'kötü bir şey değil', 'korkacak bir şey yok', 'süper bir gün değildi': the negator sits three tokens after the cue and still cancels it.",
+  "locale": "tr",
+  "seed": 3,
+  "settings": {
+    "backchannel_cooldown_s": 0.0
+  },
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 4.0, "text": "bu kötü bir şey değil bence", "final": true},
+    {"type": "user_transcript", "t": 8.0, "text": "korkacak bir şey yok dedi doktor bana", "final": true},
+    {"type": "user_transcript", "t": 12.0, "text": "süper bir gün değildi açıkçası", "final": true},
+    {"type": "user_speech_ended", "t": 12.5}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 3
+    },
+    "functions": [
+      "continue",
+      "continue",
+      "continue"
+    ],
+    "reasons": {
+      "negative_cue": 0,
+      "positive_cue": 0,
+      "clause_boundary": 3
+    }
+  }
+}

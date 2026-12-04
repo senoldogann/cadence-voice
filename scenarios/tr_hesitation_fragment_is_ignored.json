@@ -1,0 +1,19 @@
+{
+  "name": "tr_hesitation_fragment_is_ignored",
+  "description": "'şey... yani...' is thinking out loud, not a clause worth reacting to.",
+  "locale": "tr",
+  "seed": 1,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 4.0, "text": "şey yani", "final": true},
+    {"type": "user_speech_ended", "t": 4.5}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 0
+    },
+    "reasons": {
+      "short_clause": 1
+    }
+  }
+}

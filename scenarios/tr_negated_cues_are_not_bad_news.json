@@ -1,0 +1,30 @@
+{
+  "name": "tr_negated_cues_are_not_bad_news",
+  "description": "'kötü değil', 'sorun yok' and 'sorunsuz' contain bad-news words but mean the opposite.",
+  "locale": "tr",
+  "seed": 3,
+  "settings": {
+    "backchannel_cooldown_s": 0.0
+  },
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 4.0, "text": "aslında kötü değil gayet iyi geçti", "final": true},
+    {"type": "user_transcript", "t": 8.0, "text": "sorun yok halloldu artık", "final": true},
+    {"type": "user_transcript", "t": 12.0, "text": "sorunsuz bir gün geçirdim bugün", "final": true},
+    {"type": "user_speech_ended", "t": 12.5}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 3
+    },
+    "functions": [
+      "continue",
+      "continue",
+      "continue"
+    ],
+    "reasons": {
+      "negative_cue": 0,
+      "clause_boundary": 3
+    }
+  }
+}

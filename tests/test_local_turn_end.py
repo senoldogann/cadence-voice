@@ -1,0 +1,337 @@
+"""Smart Turn ends the user's turn: the TurnTaker rules and the bridge's activityStart/End."""
+
+from __future__ import annotations
+
+import base64
+import time
+from typing import Any
+
+import numpy as np
+
+from cadence.local import gemini_live, turn_end
+from cadence.local.gemini_live import GeminiLiveConversation, setup_message
+from cadence.local.speech_gate import SpeechGate
+from cadence.local.turn_end import TurnTaker
+from test_local_gemini_live import FakeWs, Page
+
+
+def taker(probability: float, *, calls: list[int] | None = None) -> TurnTaker:
+    def judge(samples: np.ndarray) -> float:
+        if calls is not None:
+            calls.append(len(samples))
+        return probability
+
+    return TurnTaker(judge, check_ms=160, fallback_ms=1200)
+
+
+def test_a_finished_sentence_ends_the_turn_at_the_first_pause() -> None:
+    turn = taker(0.9)
+    turn.start([b"\1\0" * 100])
+    assert not turn.needs_judgement(64)  # too short a pause to judge
+    assert turn.needs_judgement(96)  # judged a little before the pause is long enough
+    assert not turn.decide(96, turn.judge()).end
+    assert not turn.needs_judgement(128)  # once per pause
+    verdict = turn.decide(160, None)
+    assert verdict.end
+    assert verdict.reason == "smart"
+
+
+def test_a_pause_to_think_keeps_the_turn_until_the_fallback() -> None:
+    turn = taker(0.1)
+    turn.start([b"\1\0" * 100])
+    assert not turn.decide(160, turn.judge()).end
+    assert not turn.needs_judgement(480)  # judged once per pause
+    assert not turn.decide(480, None).end
+    verdict = turn.decide(1216, None)
+    assert verdict.end
+    assert verdict.reason == "silence"
+
+
+def test_speaking_again_earns_a_new_judgement() -> None:
+    turn = taker(0.1)
+    turn.start([])
+    turn.decide(160, turn.judge())
+    assert not turn.needs_judgement(192)
+    assert not turn.needs_judgement(0)  # the user goes on
+    assert turn.needs_judgement(160)
+
+
+def test_the_judge_hears_at_most_the_last_8_seconds() -> None:
+    calls: list[int] = []
+    turn = taker(0.9, calls=calls)
+    turn.start([])
+    for _ in range(10):
+        turn.add([bytes(16000 * 2)])  # 10 s
+    turn.judge()
+    assert calls == [turn_end.MAX_SAMPLES]
+
+
+def test_own_turns_switch_off_googles_detector() -> None:
+    setup = setup_message("m", None, with_work=False, own_turns=True)["setup"]
+    assert setup["realtimeInputConfig"] == {"automaticActivityDetection": {"disabled": True}}
+    assert "disabled" not in str(setup_message("m", None, with_work=False)["setup"])
+
+
+def realtime(ws: FakeWs) -> list[str]:
+    kinds = []
+    for message in ws.sent:
+        (kind,) = message["realtimeInput"].keys()
+        kinds.append(kind)
+    return kinds
+
+
+async def run(
+    probability: float,
+    scores: list[float],
+    heard: list[int] | None = None,
+    *,
+    page: Page | None = None,
+    dot: str = "",
+) -> tuple[list[str], FakeWs]:
+    """Feeds one 32 ms window per score; the judge answers ``probability``. ``dot``:
+    "speaking" (Google still sends the answer) or "playing" (the page plays its end)."""
+    feed = iter(scores)
+    gate = SpeechGate(lambda _: next(feed))
+    page = page or Page()
+
+    def judge(samples: np.ndarray) -> float:
+        if heard is not None:
+            heard.append(len(samples))
+        return probability
+
+    conversation = GeminiLiveConversation(
+        page.send_bytes, page.send_text, speech_gate=gate, turn_judge=judge
+    )
+    ws = FakeWs()
+    conversation._ws = ws
+    conversation._speaking = dot == "speaking"
+    for index in range(len(scores)):
+        if dot == "playing":
+            conversation.note_played({"busy": True})
+        await conversation.feed_mic(window(index))
+    return realtime(ws), ws
+
+
+def window(index: int) -> bytes:
+    """32 ms of samples that say which window they are."""
+    return np.full(512, index + 1, dtype=np.int16).tobytes()
+
+
+def first_audio_after(ws: FakeWs, starts: int) -> bytes:
+    """The first audio Google got after the ``starts``-th activityStart (1-based)."""
+    seen = 0
+    for message in ws.sent:
+        body = message["realtimeInput"]
+        seen += "activityStart" in body
+        if seen == starts and "audio" in body:
+            return base64.b64decode(body["audio"]["data"])
+    raise AssertionError("no audio after that activityStart")
+
+
+def turn_messages(kinds: list[str]) -> list[str]:
+    return [k for k in kinds if k != "audio"]
+
+
+async def test_the_bridge_opens_a_turn_on_speech_and_closes_it_when_smart_turn_says_done() -> None:
+    kinds, ws = await run(0.9, [0.1, 0.9, 0.9, 0.9, 0.9] + [0.9] * 3 + [0.1] * 11)
+    assert kinds[0] == "activityStart"  # nothing reaches Google before the user speaks
+    assert turn_messages(kinds) == ["activityStart", "activityEnd"]
+    assert first_audio_after(ws, 1) == window(0)  # the onset kept from before the gate opened
+
+
+async def test_going_on_after_a_pause_taken_for_the_end_opens_the_turn_again() -> None:
+    # "Türkiye'nin başkenti neresidir, [pause] biliyor musun?": the first half sounds complete
+    kinds, ws = await run(0.9, [0.9] * 6 + [0.1] * 11 + [0.9] * 4 + [0.1] * 11)
+    assert turn_messages(kinds) == [
+        "activityStart",
+        "activityEnd",
+        "activityStart",  # the rest of the sentence reaches Google (it may answer twice)
+        "activityEnd",
+    ]
+    # the rest of the sentence reaches Google from its first voiced window, not the 4th
+    # (voice is back at window 17; the gate's rule is met at window 20)
+    assert first_audio_after(ws, 2) in (window(16), window(17))
+
+
+async def test_a_blip_after_the_hand_over_does_not_open_a_turn() -> None:
+    # a "hı hı" clip leaking into the microphone, one window loud enough for speech
+    kinds, _ = await run(0.9, [0.9] * 6 + [0.1] * 11 + [0.6] + [0.1] * 20)
+    assert turn_messages(kinds) == ["activityStart", "activityEnd"]
+
+
+async def test_a_long_pause_keeps_the_first_half_for_smart_turn() -> None:
+    heard: list[int] = []
+    # the pause outlasts the gate (it closes), then the user goes on within GOES_ON_S
+    kinds, _ = await run(0.9, [0.9] * 6 + [0.1] * 20 + [0.9] * 6 + [0.1] * 11, heard)
+    assert turn_messages(kinds) == ["activityStart", "activityEnd"] * 2
+    assert heard[1] > heard[0]  # the second judgement hears the whole sentence
+
+
+async def test_a_turn_long_after_the_hand_over_starts_afresh(monkeypatch: Any) -> None:
+    monkeypatch.setattr(gemini_live, "GOES_ON_S", 0.0)
+    heard: list[int] = []
+    await run(0.9, [0.9] * 16 + [0.1] * 20 + [0.9] * 6 + [0.1] * 11, heard)
+    assert heard[1] < heard[0]  # a new turn: the old sentence is not judged again
+
+
+async def test_an_unfinished_sentence_keeps_the_turn_open() -> None:
+    kinds, _ = await run(0.1, [0.9] * 6 + [0.1] * 20)  # ~640 ms of quiet
+    assert turn_messages(kinds) == ["activityStart"]
+
+
+async def test_an_unfinished_sentence_ends_after_the_fallback_silence() -> None:
+    windows = turn_end.FALLBACK_MS // 32 + 1
+    kinds, _ = await run(0.1, [0.9] * 6 + [0.1] * windows)
+    assert turn_messages(kinds) == ["activityStart", "activityEnd"]
+
+
+async def test_a_backchannel_under_dots_voice_never_reaches_google() -> None:
+    # "hı hı" while Dot talks: ~300 ms of voice, then quiet. Google would drop the answer and
+    # start a new one; instead Dot pauses on the page and goes on.
+    page = Page()
+    kinds, _ = await run(0.9, [0.95] * 9 + [0.1] * 12, page=page, dot="speaking")
+    assert kinds == []
+    assert "gate:" in page.events
+    assert "resume:" in page.events
+    assert "stop:" not in page.events
+
+
+async def test_a_real_turn_under_dots_voice_reaches_google_whole() -> None:
+    page = Page()
+    windows = gemini_live.YIELD_CONFIRM_MS // 32 + 1
+    kinds, ws = await run(0.9, [0.95] * (6 + windows) + [0.1] * 11, page=page, dot="speaking")
+    assert turn_messages(kinds) == ["activityStart", "activityEnd"]
+    assert first_audio_after(ws, 1) == window(0)  # from the first syllable, not from the decision
+    assert "stop:" in page.events
+    assert "resume:" not in page.events
+
+
+async def test_google_is_told_how_much_of_the_cut_answer_was_heard() -> None:
+    feed = iter([0.95] * (6 + gemini_live.YIELD_CONFIRM_MS // 32 + 1) + [0.1] * 11)
+    page = Page()
+    conversation = GeminiLiveConversation(
+        page.send_bytes,
+        page.send_text,
+        speech_gate=SpeechGate(lambda _: next(feed)),
+        turn_judge=lambda _: 0.9,
+    )
+    ws = FakeWs()
+    conversation._ws = ws
+    second = {
+        "inlineData": {
+            "mimeType": "audio/pcm;rate=24000",
+            "data": base64.b64encode(bytes(48000)).decode(),
+        }
+    }  # 1 s of audio
+    await conversation._handle(
+        {
+            "serverContent": {
+                "modelTurn": {"parts": [second]},
+                "outputTranscription": {"text": "Bak şimdi, "},
+            }
+        }
+    )
+    await conversation._handle(
+        {
+            "serverContent": {
+                "modelTurn": {"parts": [second]},
+                "outputTranscription": {"text": "İstanbul "},
+            }
+        }
+    )
+    await conversation._handle(
+        {
+            "serverContent": {
+                "modelTurn": {"parts": [second]},
+                "outputTranscription": {"text": "çok eski."},
+            }
+        }
+    )
+    conversation.note_played({"busy": True, "queuedMs": 1500})  # 1.5 of 3 s played
+    for index in range(6 + gemini_live.YIELD_CONFIRM_MS // 32 + 1 + 11):
+        await conversation.feed_mic(window(index))
+    notes = [m["clientContent"] for m in ws.sent if "clientContent" in m]
+    assert len(notes) == 1
+    text = notes[0]["turns"][0]["parts"][0]["text"]
+    assert "«Bak şimdi,»" in text
+    assert notes[0]["turnComplete"] is False
+    kinds = [next(iter(m)) for m in ws.sent]
+    assert kinds.index("clientContent") == 1  # right after activityStart, before the audio
+
+
+async def test_the_end_of_an_answer_still_playing_is_also_paused_not_cut() -> None:
+    # Google has sent the whole answer; the page still plays it
+    page = Page()
+    kinds, _ = await run(0.9, [0.95] * 9 + [0.1] * 12, page=page, dot="playing")
+    assert kinds == []
+    assert "resume:" in page.events
+
+
+async def test_talking_on_and_off_is_a_turn_after_the_longest_wait() -> None:
+    page = Page()
+    burst = [0.95] * 6 + [0.3] * 3  # voice, then a breath shorter than the dismissal
+    kinds, _ = await run(0.9, burst * 10 + [0.1] * 12, page=page, dot="speaking")
+    assert "activityStart" in kinds
+    assert "stop:" in page.events
+
+
+async def test_without_a_judge_google_ends_the_turns() -> None:
+    feed = iter([0.9] * 6 + [0.1] * 12)
+    gate = SpeechGate(lambda _: next(feed))
+    page = Page()
+    conversation = GeminiLiveConversation(page.send_bytes, page.send_text, speech_gate=gate)
+    ws = FakeWs()
+    conversation._ws = ws
+    for _ in range(18):
+        await conversation.feed_mic(b"\1\0" * 512)
+    assert set(realtime(ws)) == {"audio"}
+
+
+async def test_after_a_cut_over_the_end_of_an_answer_the_next_answer_is_heard() -> None:
+    # Google had sent the whole answer (no `interrupted` will come): its next audio is new
+    windows = 6 + gemini_live.YIELD_CONFIRM_MS // 32 + 1
+    feed = iter([0.95] * windows)
+    page = Page()
+    conversation = GeminiLiveConversation(
+        page.send_bytes,
+        page.send_text,
+        speech_gate=SpeechGate(lambda _: next(feed)),
+        turn_judge=lambda _: 0.9,
+    )
+    conversation._ws = FakeWs()
+    for index in range(windows):
+        conversation.note_played({"busy": True})
+        await conversation.feed_mic(window(index))
+    assert "stop:" in page.events
+    pcm = {"inlineData": {"mimeType": "audio/pcm;rate=24000", "data": "AAAA"}}
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [pcm]}}})
+    assert page.audio == 3
+
+
+async def test_going_on_right_after_the_hand_over_reopens_the_turn_at_once() -> None:
+    # the user paused, Smart Turn handed over, Dot began: the user was not done
+    feed = iter([0.95] * 6)
+    page = Page()
+    conversation = GeminiLiveConversation(
+        page.send_bytes,
+        page.send_text,
+        speech_gate=SpeechGate(lambda _: next(feed)),
+        turn_judge=lambda _: 0.9,
+    )
+    ws = FakeWs()
+    conversation._ws = ws
+    conversation._speaking = True
+    conversation._handed_over_at = time.monotonic()
+    for index in range(6):
+        await conversation.feed_mic(window(index))
+    assert "activityStart" in realtime(ws)
+    assert "resume:" not in page.events
+    assert "stop:" in page.events  # the early answer goes, on the page too
+    # Google finishes that answer anyway: its rest is dropped, even after the user's words
+    stale = {"inlineData": {"mimeType": "audio/pcm;rate=24000", "data": "AAAA"}}
+    await conversation._handle({"serverContent": {"inputTranscription": {"text": "devamı"}}})
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [stale]}}})
+    await conversation._handle({"serverContent": {"turnComplete": True}})
+    assert page.audio == 0
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [stale]}}})
+    assert page.audio == 3  # the answer to the whole sentence

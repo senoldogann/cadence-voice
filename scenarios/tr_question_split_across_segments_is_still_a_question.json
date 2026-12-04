@@ -1,0 +1,21 @@
+{
+  "name": "tr_question_split_across_segments_is_still_a_question",
+  "description": "'nasıl' arrives in the second STT segment; the accumulated clause still reads as a question.",
+  "locale": "tr",
+  "seed": 1,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 2.0, "text": "bu akşam hava durumu", "final": true},
+    {"type": "user_transcript", "t": 4.5, "text": "nasıl olacak acaba", "final": true},
+    {"type": "user_speech_ended", "t": 5.0}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 0
+    },
+    "reasons": {
+      "too_early": 1,
+      "question": 1
+    }
+  }
+}

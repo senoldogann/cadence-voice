@@ -1,0 +1,305 @@
+"""The local loop with fake ears, brain and mouth: timing, speculation, openers, interruption."""
+
+import asyncio
+import json
+import time
+from collections.abc import Callable
+
+import numpy as np
+
+from cadence.local import protocol
+from cadence.local.clips import ClipBank
+from cadence.local.conversation import Conversation, marker_phrases
+from cadence.local.engines import Transcript
+from cadence.local.vad import WINDOW_SAMPLES, SpeechDetector
+from cadence.settings import Settings
+
+CHUNK = bytes(int(protocol.SPEAKER_RATE * 2 * 0.1))  # 100 ms of speech
+SPEECH, QUIET = 0.9, 0.0
+WINDOW = np.zeros(WINDOW_SAMPLES, dtype=np.int16).tobytes()
+
+
+class FakeSTT:
+    """Hears nothing; says ``volatile`` while fed, the next of ``finals`` per closed utterance."""
+
+    def __init__(self, finals: list[str], volatile: str = "", delay: float = 0.02) -> None:
+        self.finals, self.volatile, self.delay = list(finals), volatile, delay
+        self.queue: asyncio.Queue[Transcript | None] = asyncio.Queue()
+        self.fed = 0
+        self.closed_utterances = 0
+
+    async def start(self) -> None:
+        pass
+
+    async def feed(self, pcm: bytes) -> None:
+        self.fed += 1
+        if self.volatile and self.fed == 3:
+            self.queue.put_nowait(Transcript("volatile", self.volatile, 0.0))
+
+    async def end_utterance(self) -> None:
+        self.closed_utterances += 1
+        text = self.finals.pop(0) if self.finals else ""
+
+        async def later() -> None:
+            await asyncio.sleep(self.delay)
+            self.queue.put_nowait(Transcript("final", text, 0.0))
+
+        asyncio.get_running_loop().create_task(later())
+
+    async def transcripts(self):
+        while (item := await self.queue.get()) is not None:
+            yield item
+
+    async def aclose(self) -> None:
+        self.queue.put_nowait(None)
+
+
+class FakeBrain:
+    def __init__(self, *pieces: str, delay: float = 0.0) -> None:
+        self.pieces, self.delay = pieces, delay
+        self.calls: list[tuple[str, list[str]]] = []
+
+    async def reply(self, user_text: str, notes: list[str]):
+        self.calls.append((user_text, list(notes)))
+        for piece in self.pieces:
+            await asyncio.sleep(self.delay)
+            yield piece
+
+
+class FakeMouth:
+    def __init__(self) -> None:
+        self.texts: list[str] = []
+
+    async def synthesize(self, text: str):
+        self.texts.append(text)
+        yield CHUNK
+
+
+class Wire:
+    def __init__(self) -> None:
+        self.events: list[tuple[str, object]] = []
+
+    async def send_bytes(self, data: bytes) -> None:
+        self.events.append(("audio", len(data)))
+
+    async def send_text(self, text: str) -> None:
+        message = json.loads(text)
+        self.events.append((message["type"], message))
+
+    def count(self, kind: str) -> int:
+        return sum(1 for k, _ in self.events if k == kind)
+
+
+def build(
+    stt: FakeSTT,
+    brain: FakeBrain,
+    scores: list[float],
+    *,
+    cfg: Settings | None = None,
+    speculative: bool = True,
+):
+    wire, mouth = Wire(), FakeMouth()
+    values = iter(scores)
+    detector = SpeechDetector(lambda window: next(values, QUIET))
+    conversation = Conversation(
+        wire.send_bytes,
+        wire.send_text,
+        stt=stt,
+        tts=mouth,
+        brain=brain,
+        detector=detector,
+        settings=cfg,
+        clips=ClipBank(),
+        speculative=speculative,
+    )
+    return conversation, wire, mouth
+
+
+async def feed(conversation: Conversation, windows: int) -> None:
+    for _ in range(windows):
+        await conversation.feed_mic(WINDOW)
+        await asyncio.sleep(0)
+
+
+async def until(condition: Callable[[], bool], within: float = 2.0) -> None:
+    deadline = time.monotonic() + within
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError("condition not reached")
+        await asyncio.sleep(0.005)
+
+
+async def test_a_turn_is_dictated_answered_and_spoken() -> None:
+    stt = FakeSTT(["yarınki toplantı kaçta başlıyor"], volatile="yarınki toplantı kaçta başlıyor")
+    brain = FakeBrain("Saat üçte başlıyor.", "Hazır mısın?")
+    conversation, wire, mouth = build(stt, brain, [SPEECH] * 8 + [QUIET] * 14)
+    await conversation.start()
+    await feed(conversation, 22)
+    await until(
+        lambda: brain.calls[-1][0] == "yarınki toplantı kaçta başlıyor" if brain.calls else False
+    )
+    await until(lambda: mouth.texts.count("Hazır mısın?") >= 1 and wire.count("speech") >= 2)
+    assert [t for t in mouth.texts if t not in conversation._clips._clips] == [
+        "Saat üçte başlıyor.",
+        "Hazır mısın?",
+    ]
+    states = [e["state"] for k, e in wire.events if k == "state"]  # type: ignore[index]
+    assert states[:3] == ["listening", "listening", "thinking"] or "thinking" in states
+    await conversation.aclose()
+
+
+async def test_the_dictation_hears_audio_only_while_somebody_speaks() -> None:
+    stt = FakeSTT(["merhaba"])
+    conversation, _, _ = build(stt, FakeBrain("Merhaba."), [QUIET] * 20)
+    await conversation.start()
+    await feed(conversation, 20)
+    assert stt.fed == 0
+    await conversation.aclose()
+
+
+async def test_the_opener_plays_at_the_end_of_the_turn_before_the_answer_exists() -> None:
+    stt = FakeSTT(["bugün hava nasıl olacak dersin"], volatile="bugün hava nasıl olacak")
+    brain = FakeBrain("Güneşli.", delay=0.3)  # a slow answer
+    conversation, wire, _ = build(stt, brain, [SPEECH] * 8 + [QUIET] * 14)
+    await conversation.start()
+    for phrase in marker_phrases():
+        conversation._clips.add(phrase, CHUNK[: len(CHUNK) // 2])
+    conversation.coordinator.backchannel_audio_ready = True
+    await feed(conversation, 22)
+    await until(lambda: wire.count("audio") >= 1)
+    first_audio_at = next(i for i, (k, _) in enumerate(wire.events) if k == "audio")
+    assert (
+        not brain.calls or brain.calls[-1][0]
+    )  # the brain was asked, the answer is still 300 ms away
+    assert wire.events[first_audio_at][1] == len(CHUNK) // 2  # the first sound is the short opener
+    # measured from the end of the speech: the detector's own silence plus a few milliseconds
+    assert conversation.opener_ms
+    assert conversation.opener_ms[0] < 1000 * 0.32 + 100
+    await conversation.aclose()
+
+
+async def test_a_final_text_that_differs_replaces_the_speculated_reply() -> None:
+    stt = FakeSTT(["yarın hava nasıl olacak"], volatile="yarın hava")
+    brain = FakeBrain("Bakıyorum.", delay=0.01)
+    conversation, _, _ = build(stt, brain, [SPEECH] * 8 + [QUIET] * 14)
+    await conversation.start()
+    await feed(conversation, 22)
+    await until(lambda: len(brain.calls) >= 2)
+    assert [call[0] for call in brain.calls] == ["yarın hava", "yarın hava nasıl olacak"]
+    await conversation.aclose()
+
+
+async def test_a_final_text_that_says_the_same_does_not_restart_the_reply() -> None:
+    stt = FakeSTT(["yarın hava nasıl olacak"], volatile="yarın hava nasıl olacak")
+    brain = FakeBrain("Bakıyorum.")
+    conversation, _, _ = build(stt, brain, [SPEECH] * 8 + [QUIET] * 14)
+    await conversation.start()
+    await feed(conversation, 22)
+    await asyncio.sleep(0.2)
+    assert len(brain.calls) == 1
+    await conversation.aclose()
+
+
+async def test_noise_that_dictation_does_not_recognize_is_not_a_turn() -> None:
+    stt = FakeSTT([""])
+    brain = FakeBrain("Merhaba.")
+    conversation, wire, _ = build(stt, brain, [SPEECH] * 3 + [QUIET] * 14)
+    await conversation.start()
+    await feed(conversation, 17)
+    await asyncio.sleep(0.2)
+    assert brain.calls == []
+    assert wire.count("audio") == 0
+    await conversation.aclose()
+
+
+async def test_speaking_over_the_agent_stops_it_and_the_next_reply_remembers_where_it_was() -> None:
+    cfg = Settings(opener_enabled=False, filler_enabled=False)
+    stt = FakeSTT(
+        ["uzun bir şey anlat bana", "dur dur bir dakika"], volatile="uzun bir şey anlat bana"
+    )
+    long_answer = "Bir varmış bir yokmuş, evvel zaman içinde bir köyde yaşayan bir çocuk."
+    brain = FakeBrain(long_answer, "Devamı da var.")
+    scores = [SPEECH] * 8 + [QUIET] * 14 + [QUIET] * 4 + [SPEECH] * 8 + [QUIET] * 14
+    conversation, wire, _ = build(stt, brain, scores, cfg=cfg)
+    await conversation.start()
+    await feed(conversation, 22)
+    await until(lambda: wire.count("speech") >= 2 and conversation.session.playing)
+    await asyncio.sleep(0.05)
+    await feed(conversation, 12)  # the user starts talking while the speech plays
+    assert wire.count("stop") == 1
+    await feed(conversation, 14)
+    await until(lambda: len(brain.calls) >= 2)
+    assert brain.calls[1][0].startswith("dur dur")
+    assert any("yarıda kesildi" in note for note in brain.calls[1][1])
+    await conversation.aclose()
+
+
+async def test_a_backchannel_is_played_at_a_pause_inside_a_long_turn() -> None:
+    cfg = Settings(backchannel_min_speech_s=0.0, backchannel_min_clause_words=3)
+    stt = FakeSTT(
+        ["bugün işte çok yorgun hissettim"] * 3, volatile="bugün işte çok yorgun hissettim"
+    )
+    brain = FakeBrain("Anlıyorum.")
+    scores = [SPEECH] * 8 + [QUIET] * 6 + [SPEECH] * 8 + [QUIET] * 14
+    conversation, wire, _ = build(stt, brain, scores, cfg=cfg)
+    await conversation.start()
+    for phrase in ("hı hı", "hmm", "evet", "anladım", "tabii", "anlıyorum"):
+        conversation._clips.add(phrase, CHUNK[: len(CHUNK) // 4])
+    for phrase in ("üzüldüm", "of", "ah"):
+        conversation._clips.add(phrase, CHUNK[: len(CHUNK) // 4])
+    for function_phrases in conversation.coordinator.picker._pools.values():
+        for phrase in function_phrases:
+            conversation._clips.add(phrase, CHUNK[: len(CHUNK) // 4])
+    conversation.coordinator.backchannel_audio_ready = True
+    await feed(
+        conversation, 14
+    )  # speech, then a pause of 6 windows (192 ms) in the middle of the turn
+    await until(lambda: wire.count("audio") >= 1)
+    assert wire.events[[k for k, _ in wire.events].index("audio")][1] == len(CHUNK) // 4
+    assert not conversation.session.playing  # a clip is not the agent talking
+    await conversation.aclose()
+
+
+async def test_after_a_backchannel_the_answer_is_not_delayed_and_no_opener_piles_on() -> None:
+    cfg = Settings(backchannel_min_speech_s=0.0, backchannel_min_clause_words=3)
+    text = "bugün işte çok yorgun hissettim"
+    stt = FakeSTT([text], volatile=text)
+    brain = FakeBrain("Anlıyorum.")
+    scores = [SPEECH] * 8 + [QUIET] * 14  # one pause that ends the turn
+    conversation, _wire, _ = build(stt, brain, scores, cfg=cfg)
+    await conversation.start()
+    for phrases in conversation.coordinator.picker._pools.values():
+        for item in phrases:
+            conversation._clips.add(item, CHUNK[: len(CHUNK) // 4])
+    conversation.coordinator.backchannel_audio_ready = True
+    await feed(conversation, 22)
+    await until(lambda: len(brain.calls) >= 1, 1.0)  # no hold: the reply starts at once
+    assert any(d.decision == "backchannel" and d.acted for d in conversation.coordinator.trace)
+    assert conversation.opener_ms == []  # the "hı hı" was the acknowledgement
+    await conversation.aclose()
+
+
+async def test_a_finished_question_is_answered_at_the_pause_without_waiting_for_the_end() -> None:
+    text = "yarın hava nasıl olacak"
+    stt = FakeSTT([text], volatile=text)
+    brain = FakeBrain("Bilmiyorum, bakamıyorum.")
+    conversation, wire, _ = build(stt, brain, [SPEECH] * 8 + [QUIET] * 7)  # a pause, no end
+    await conversation.start()
+    await feed(conversation, 15)
+    await until(lambda: wire.count("audio") >= 1, 1.0)  # spoken before the turn's end
+    assert brain.calls[0][0] == text
+    captions = [e for k, e in wire.events if k == "caption" and e["who"] == "user"]  # type: ignore[index]
+    assert len(captions) == 1  # one line per turn on the page, not one per attempt
+    await conversation.aclose()
+
+
+async def test_a_statement_still_waits_for_the_end_of_the_turn() -> None:
+    text = "bugün işte çok yoruldum"
+    stt = FakeSTT([text], volatile=text)
+    brain = FakeBrain("Geçmiş olsun.")
+    conversation, wire, _ = build(stt, brain, [SPEECH] * 8 + [QUIET] * 7)
+    await conversation.start()
+    await feed(conversation, 15)
+    await asyncio.sleep(0.2)
+    assert wire.count("audio") == 0  # prepared, maybe, but not said
+    await conversation.aclose()

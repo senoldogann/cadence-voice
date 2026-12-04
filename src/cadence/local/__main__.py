@@ -1,0 +1,192 @@
+"""``python -m cadence.local``: talk to Dot by voice, everything on this Mac.
+
+    python -m cadence.local --open        # the whole loop; opens the page in your browser
+
+The loop: microphone -> Silero speech detector -> Apple on-device dictation -> Cadence core ->
+a small local model (Ollama) in front and Dot behind it -> Pocket TTS Turkish -> speaker.
+No key and no cloud service is needed. The test modes (``--stt none --tts tone``) keep the
+transport and the interruption path measurable without any engine.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import webbrowser
+
+from aiohttp import web
+
+from .brains import Brain, DotBrain, OllamaBrain, RoutedBrain
+from .clips import ClipBank
+from .conversation import Conversation, marker_phrases
+from .engines import SpeechToText, TextToSpeech
+from .server import build_app, default_detector
+from .session import Session
+from .testing import ToneSynth
+
+
+def build_tts(name: str, voice: str) -> TextToSpeech:
+    """The mouth. ``pocket`` is the default: open weights, no key."""
+    if name == "pocket":
+        from .pocket import PocketTurkishTTS
+
+        return PocketTurkishTTS(voice)
+    if name == "cartesia":
+        from dotenv import load_dotenv
+
+        from .cloud_tts import CartesiaTTS, voice_id
+
+        load_dotenv(".env")  # LiveKit project keys: the text of every reply goes to the cloud
+        return CartesiaTTS(voice=voice_id(voice))
+    if name == "apple":
+        from .apple import AppleTextToSpeech
+
+        return AppleTextToSpeech()
+    return ToneSynth()
+
+
+def build_front(name: str, model: str | None) -> Brain:
+    """The fast model that answers chat: a cloud model (best talker), or one on this Mac."""
+    if name == "livekit":
+        from dotenv import load_dotenv
+
+        from .cloud_brain import DEFAULT_MODEL, LiveKitBrain
+
+        load_dotenv(".env")  # LiveKit project keys: the words of the conversation go to the cloud
+        return LiveKitBrain(model or DEFAULT_MODEL)
+    if name == "ollama":
+        return OllamaBrain(model or "gemma3:4b")
+    from .mlx_brain import MlxBrain, MlxEngine
+
+    return MlxBrain(MlxEngine(model) if model else None)
+
+
+def build_brain(name: str, front: str, model: str | None) -> Brain:
+    if name == "dot":
+        return DotBrain()
+    if name == "front":
+        return build_front(front, model)
+    return RoutedBrain(build_front(front, model), DotBrain())
+
+
+def run_gemini(port: int, voice: str | None, open_page: bool, to_dot: bool) -> None:
+    """The same page, bridged to Gemini Live; with ``to_dot`` real work goes to a Dot daemon."""
+    from dotenv import load_dotenv
+
+    from ..locales import voice_tr
+    from ..voice import VoiceAgent
+
+    load_dotenv(".env")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    dot = DotBrain() if to_dot else None
+    # when the user hangs up mid-task, cancelling work closes the run on Dot's side too
+    app = VoiceAgent(voice_tr.COPY, work=dot.work if dot else None, voice=voice).app()
+    url = f"http://127.0.0.1:{port}"
+
+    async def announce(_: web.Application) -> None:
+        print(f"Voice (Gemini Live) is on {url}. Ctrl+C stops it.", flush=True)
+        if open_page:
+            webbrowser.open(url)
+
+    async def close_dot(_: web.Application) -> None:
+        if dot is not None:
+            await dot.aclose()
+
+    app.on_startup.append(announce)
+    app.on_cleanup.append(close_dot)
+    web.run_app(app, host="127.0.0.1", port=port, print=None)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--port", type=int, default=8780)
+    parser.add_argument("--open", action="store_true", help="open the voice page in the browser")
+    parser.add_argument("--stt", choices=["apple", "none"], default="apple")
+    parser.add_argument("--tts", choices=["pocket", "cartesia", "apple", "tone"], default="pocket")
+    parser.add_argument(
+        "--voice",
+        default="female_1",
+        help="Pocket: female_1..3, male_1..3; Cartesia: leyla (female), taylan (male)",
+    )
+    parser.add_argument(
+        "--brain",
+        choices=["routed", "front", "dot"],
+        default="front",
+        help="front: talk only; routed: chat to the fast model, real work to a Dot daemon "
+        "on this machine; dot: everything to Dot",
+    )
+    parser.add_argument(
+        "--front",
+        choices=["livekit", "mlx", "ollama"],
+        default="mlx",
+        help="livekit: cloud model (talks best); mlx / ollama: a small model on this Mac",
+    )
+    parser.add_argument(
+        "--cloud",
+        action="store_true",
+        help="best quality: cloud front model and Cartesia voice (words leave this Mac)",
+    )
+    parser.add_argument(
+        "--model", default=None, help="model of the fast front (repo or Ollama tag)"
+    )
+    parser.add_argument(
+        "--test-controls",
+        action="store_true",
+        help="let a client trigger speech with a 'say' message (benchmarks and tests only)",
+    )
+    parser.add_argument(
+        "--gemini",
+        action="store_true",
+        help="speech to speech with Gemini Live (free tier key in .env; mic audio leaves this Mac)",
+    )
+    parser.add_argument(
+        "--gemini-voice", default=None, help="a Gemini preset voice (Kore, Charon, ...)"
+    )
+    args = parser.parse_args()
+    if args.gemini:
+        run_gemini(args.port, args.gemini_voice, args.open, to_dot=args.brain != "front")
+        return
+    if args.cloud:
+        args.front, args.tts = "livekit", "cartesia"
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+
+    tts = build_tts(args.tts, args.voice)
+    clips = ClipBank()
+
+    def factory(ws: web.WebSocketResponse) -> Session | Conversation:
+        if args.stt == "none":  # transport and interruption tests: no ears, no brain
+            return Session(ws.send_bytes, ws.send_str, detector=default_detector(), synth=tts)
+        from .apple import AppleSpeechToText
+
+        stt: SpeechToText = AppleSpeechToText()
+        return Conversation(
+            ws.send_bytes,
+            ws.send_str,
+            stt=stt,
+            tts=tts,
+            brain=build_brain(args.brain, args.front, args.model),
+            detector=default_detector(),
+            clips=clips,
+        )
+
+    app = build_app(factory, test_controls=args.test_controls)
+    url = f"http://127.0.0.1:{args.port}"
+
+    async def announce(_: web.Application) -> None:
+        warm = getattr(tts, "warm_up", None)
+        if warm is not None:
+            print("Loading the voice (the first time takes about half a minute)...", flush=True)
+            await warm()
+        await clips.prepare(tts, marker_phrases())
+        print(
+            f"Dot voice is on {url} ({len(clips)} short sounds ready). Ctrl+C stops it.", flush=True
+        )
+        if args.open:
+            webbrowser.open(url)
+
+    app.on_startup.append(announce)
+    web.run_app(app, host="127.0.0.1", port=args.port, print=None)
+
+
+if __name__ == "__main__":
+    main()

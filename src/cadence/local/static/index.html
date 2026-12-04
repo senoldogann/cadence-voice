@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<title>Cadence yerel ses</title>
+<style>
+  body { font: 16px system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  button { font-size: 1.1rem; padding: .6rem 1.2rem; }
+  #log p { margin: .3rem 0; } .user { color: #246; } .agent { color: #264; }
+  #status { color: #666; margin: 1rem 0; } #level { height: 6px; background: #4a8; width: 0; transition: width 60ms; }
+</style>
+<h1>Cadence yerel ses</h1>
+<p>Her şey bu Mac'te kalır: mikrofon, tanıma, konuşma. Başlamak için düğmeye bas; kulaklıkla daha iyi çalışır.</p>
+<button id="start">Başla</button>
+<label>Ses:
+  <select id="voice">
+    <option value="">Şimdiki ses</option>
+    <option value="Kore">Kadın (Kore)</option>
+    <option value="Charon">Erkek (Charon)</option>
+  </select>
+</label>
+<div id="status">hazır</div>
+<div id="level"></div>
+<div id="log"></div>
+<script src="static/cadence-voice.js"></script>
+<script>
+// The demo page: a button, a voice picker and the captions. The voice itself is cadence-voice.js.
+const params = new URLSearchParams(location.search);
+const status = document.getElementById('status');
+const log = document.getElementById('log');
+const level = document.getElementById('level');
+const button = document.getElementById('start');
+const voicePicker = document.getElementById('voice');
+voicePicker.value = params.get('voice') ?? localStorage.getItem('dot-voice') ?? '';
+
+function caption(who, text, final) {
+  let line = log.querySelector(`p.${who}.open`);
+  if (!line) { line = document.createElement('p'); line.className = who + ' open'; log.appendChild(line); }
+  line.textContent = (who === 'user' ? 'sen: ' : 'dot: ') + text;
+  if (final) line.classList.remove('open');
+}
+
+const voice = CadenceVoice({
+  voice: voicePicker.value,
+  muted: Boolean(params.get('mute')),
+  onState: (state) => { status.textContent = state; },
+  onCaption: caption,
+  onLevel: (value) => { level.style.width = Math.min(100, value * 400) + '%'; },
+  onClose: () => { voice.stop(); status.textContent = 'bağlantı koptu — sayfayı yenile'; button.disabled = false; },
+});
+
+voicePicker.onchange = () => {
+  localStorage.setItem('dot-voice', voicePicker.value);
+  if (!button.disabled) { voice.setVoice(voicePicker.value); return; } // not started yet
+  caption('agent', '— ses değişti: ' + voicePicker.selectedOptions[0].text + ' (yeni konuşma) —', true);
+  voice.setVoice(voicePicker.value).catch((error) => { status.textContent = 'hata: ' + error; });
+};
+
+button.onclick = () => {
+  button.disabled = true;
+  voice.start()
+    .then(() => { status.textContent = 'dinliyorum'; })
+    .catch((error) => { status.textContent = 'hata: ' + error; button.disabled = false; });
+};
+if (params.get('autostart')) button.click();
+</script>

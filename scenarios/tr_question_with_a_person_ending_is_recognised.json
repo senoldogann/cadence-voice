@@ -1,0 +1,20 @@
+{
+  "name": "tr_question_with_a_person_ending_is_recognised",
+  "description": "'dün evde miydin' ends in an inflected question particle, as does 'ne yapıyorsun'.",
+  "locale": "tr",
+  "seed": 1,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 4.5, "text": "peki sen dün evde miydin", "final": true},
+    {"type": "user_transcript", "t": 10.5, "text": "ne yapıyorsun bütün gün orada", "final": true},
+    {"type": "user_speech_ended", "t": 11.0}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 0
+    },
+    "reasons": {
+      "question": 2
+    }
+  }
+}

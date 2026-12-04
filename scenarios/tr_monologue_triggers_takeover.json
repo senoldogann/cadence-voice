@@ -1,0 +1,18 @@
+{
+  "name": "tr_monologue_triggers_takeover",
+  "description": "After the turn limit the agent steps in politely.",
+  "locale": "tr",
+  "seed": 2,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_turn_limit_exceeded", "t": 30.0, "transcript": "ve sonra bir şey daha oldu"}
+  ],
+  "expect": {
+    "counts": {
+      "takeover": 1
+    },
+    "reasons": {
+      "taken": 1
+    }
+  }
+}

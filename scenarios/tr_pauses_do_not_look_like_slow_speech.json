@@ -1,0 +1,19 @@
+{
+  "name": "tr_pauses_do_not_look_like_slow_speech",
+  "description": "9 words over 6 s of wall clock (1.5 words/s, 'slow') but 4 s of actual speech (2.25 words/s, normal): pauses between clauses are not slowness.",
+  "locale": "tr",
+  "seed": 5,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_speech_ended", "t": 2.0},
+    {"type": "user_speech_started", "t": 4.0},
+    {"type": "user_speech_ended", "t": 6.0},
+    {"type": "user_turn_committed", "t": 6.4, "text": "yarın toplantıdan sonra size geri dönüş yapacağım hepinize teşekkürler"}
+  ],
+  "expect": {
+    "paces": [],
+    "reasons": {
+      "unchanged": 1
+    }
+  }
+}

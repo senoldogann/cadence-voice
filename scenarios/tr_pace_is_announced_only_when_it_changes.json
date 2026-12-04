@@ -1,0 +1,31 @@
+{
+  "name": "tr_pace_is_announced_only_when_it_changes",
+  "description": "A fast talker is announced once, and the agent returns to normal only when the moving average really leaves the fast range.",
+  "locale": "tr",
+  "seed": 5,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_speech_ended", "t": 4.0},
+    {"type": "user_turn_committed", "t": 4.4, "text": "yarın sabah dokuzda ofise gelip raporu teslim etmem lazım ama yolda trafik olabilir diye endişeleniyorum"},
+    {"type": "user_speech_started", "t": 10.0},
+    {"type": "user_speech_ended", "t": 14.0},
+    {"type": "user_turn_committed", "t": 14.4, "text": "yarın sabah dokuzda ofise gelip raporu teslim etmem lazım ama yolda trafik olabilir diye endişeleniyorum"},
+    {"type": "user_speech_started", "t": 20.0},
+    {"type": "user_speech_ended", "t": 25.0},
+    {"type": "user_turn_committed", "t": 25.4, "text": "yarın sabah dokuzda ofise gelip raporu teslim etmem lazım ama tamam"},
+    {"type": "user_speech_started", "t": 30.0},
+    {"type": "user_speech_ended", "t": 35.0},
+    {"type": "user_turn_committed", "t": 35.4, "text": "yarın sabah dokuzda ofise gelip raporu teslim etmem lazım ama tamam"}
+  ],
+  "expect": {
+    "paces": [
+      "fast",
+      "normal"
+    ],
+    "reasons": {
+      "fast": 1,
+      "unchanged": 2,
+      "normal": 1
+    }
+  }
+}

@@ -1,0 +1,20 @@
+ 1 first sound 914 ms, reply 914 ms
+ 2 first sound 921 ms, reply 921 ms
+ 3 first sound 828 ms, reply 828 ms
+ 4 first sound 1128 ms, reply 1128 ms
+ 5 first sound 959 ms, reply 959 ms
+ 6 first sound 883 ms, reply 883 ms
+ 7 first sound 942 ms, reply 942 ms
+ 8 first sound 858 ms, reply 858 ms
+barge-in stop after 346 ms
+barge-in stop after 267 ms
+barge-in stop after 448 ms
+barge-in stop after 246 ms
+barge-in stop after 253 ms
+barge-in stop after 258 ms
+---
+first sound after the user stops: p50 918 ms, p95 1128, min 828, max 1128 (n=8)
+first sound, turns with an opener: no data
+reply first sound: p50 918 ms, p95 1128, min 828, max 1128 (n=8)
+barge-in stop: p50 263 ms, p95 448, min 246, max 448 (n=6)
+turns 8, openers 0, load 3.5

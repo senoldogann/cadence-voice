@@ -1,0 +1,20 @@
+{
+  "name": "tr_opener_on_a_cold_start",
+  "description": "The first replies are the slowest, so the first substantive turn gets a short 'hmm' from memory even though no latency has been measured yet.",
+  "locale": "tr",
+  "seed": 4,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_speech_ended", "t": 2.0},
+    {"type": "user_turn_committed", "t": 2.4, "text": "bana yarınki toplantıyı özetler misin"}
+  ],
+  "expect": {
+    "counts": {
+      "opener": 1,
+      "filler": 0
+    },
+    "reasons": {
+      "cold_start": 1
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "name": "en_negated_and_look_alike_cues_are_not_bad_news",
+  "description": "'wasn't bad at all', 'no problem' and 'hardware' must not trigger empathy.",
+  "locale": "en",
+  "seed": 3,
+  "settings": {
+    "backchannel_cooldown_s": 0.0
+  },
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 4.0, "text": "honestly it wasn't a bad day at all", "final": true},
+    {"type": "user_transcript", "t": 8.0, "text": "the delivery was late but no problem really", "final": true},
+    {"type": "user_transcript", "t": 12.0, "text": "I bought some new hardware for the office", "final": true},
+    {"type": "user_speech_ended", "t": 12.5}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 3
+    },
+    "functions": [
+      "continue",
+      "continue",
+      "continue"
+    ],
+    "reasons": {
+      "negative_cue": 0
+    }
+  }
+}

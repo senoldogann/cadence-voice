@@ -1,0 +1,126 @@
+# Putting the voice into your project
+
+One class on the server, one script in the page. Your project does the real work; Cadence does the talking: Gemini Live speech to speech, coughs and clicks that do not cut the voice (a local Silero speech gate), pauses to think that are not taken for the end of a turn (Smart Turn), a soft hand-over when the user cuts in and a seamless resume when it was only a "hı hı", listening sounds within a quarter second, short progress lines instead of silence while your work runs, and keeping out of talk that is not for it. The numbers behind each are in [LOCAL_VOICE.md](LOCAL_VOICE.md).
+
+## Install
+
+```bash
+uv add --editable ../cadence-voice --extra voice               # a uv project next to this repository
+pip install -e "../cadence-voice[voice]"                      # or with pip
+```
+
+The `voice` extra is 16 packages, 117 MB installed (aiohttp, numpy, onnxruntime, python-dotenv). No LiveKit, torch or transformers. It needs `GEMINI_API_KEY` (a free-tier key works; on the free tier Google may use the audio to improve its products).
+
+Silero VAD ships in the package. Smart Turn (8.7 MB) is downloaded once into `~/.cache/cadence/` and checked against its pinned sha256; offline on the first run, Google's own end-of-turn detection is used instead. `CADENCE_SMART_TURN=/path/model.onnx` points to a copy of your own.
+
+## 1. A standalone voice server
+
+```python
+from cadence import VoiceAgent
+
+
+from cadence.locales import voice_en  # voice_tr: Dot in Turkish; or a LiveCopy of your own
+
+
+async def work(request: str) -> str:
+    return await my_app.answer(request)  # your database, agent or API
+
+
+VoiceAgent(voice_en.COPY, work=work).run(port=8780)  # http://127.0.0.1:8780 has a ready page
+```
+
+## 2. Inside an aiohttp app you already run
+
+```python
+app = web.Application()
+VoiceAgent(copy, work=work).mount(
+    app, "/voice"
+)  # /voice/ws, /voice/static/cadence-voice.js, /voice/
+```
+
+## 3. In your own page
+
+```html
+<script src="/voice/static/cadence-voice.js"></script>
+<script>
+  const voice = CadenceVoice({
+    onState: (state) => { /* 'listening', 'thinking', 'speaking' */ },
+    onCaption: (who, text, final) => { /* who: 'user' or 'agent' */ },
+    onLevel: (level) => { /* 0..1 every 100 ms: a meter or a mouth */ },
+    onClose: () => voice.stop(),
+  });
+  button.onclick = () => voice.start();   // must be a user gesture: the browser asks for the mic
+  // voice.setVoice('Charon')  a new session in another voice;  voice.stop()  ends it
+</script>
+```
+
+The script finds its socket next to itself (`/voice/static/…` → `/voice/ws`); pass `url: 'wss://…/ws'` when the page is served elsewhere. `start()` can be tried again after a failure (a denied microphone); `stop()` works at any time, also while the browser still asks for the microphone.
+
+## Who may connect
+
+- A page of the voice server itself, when it is reached as `127.0.0.1`, `localhost` or `[::1]`.
+- A page of an exact origin you list: `VoiceAgent(copy, allowed_origins=("https://app.example.com",))`. That includes your own site when it is served under a real name. A listed site may also load the client, its worklets and its sounds (CORS on `/static`).
+- A client without an `Origin` header (a script) only from the same machine. Behind a reverse proxy on the same machine every client looks local, so there `authorize` is not optional.
+- On top of these, your own check: `VoiceAgent(copy, authorize=check)` with `def check(request) -> bool` (sync or async) that reads your session cookie or a token; `False` answers 401. Put one in front of any server that is reachable from other machines: every session spends your Gemini key and can call `work`.
+
+A working example, a web shop that looks orders up, is in [`examples/embed/`](../examples/embed/): `uv run python examples/embed/app.py`, then open http://127.0.0.1:8790.
+
+## Your work handler
+
+```python
+async def work(request: str, on_status) -> str:
+    await on_status("reading the inbox")  # optional: the voice says it in its own words
+    ...
+    return "two new mails, one from the bank"
+```
+
+- `request` is the task in the user's words, as the model understood it.
+- `on_status` lines are spoken at most every 4.5 s, the first after 1.5 s; with none, the voice says once after 3.5 s that it is on it and the page fills the gaps with a "hmm".
+- If the user hangs up, the handler's task is cancelled: clean up in `finally`.
+- If it raises, the model hears `work_failed` and says so; the session goes on.
+- One task at a time: a second call while one runs is answered with `work_busy`.
+
+## Who it is and how it talks
+
+Everything the model is told lives in a `LiveCopy`. `voice_tr.COPY` is Dot in Turkish (the tuned one); `voice_en.COPY` is a neutral English start. Change what you need:
+
+```python
+import dataclasses
+from cadence.locales import voice_en
+
+copy = dataclasses.replace(
+    voice_en.COPY,
+    persona="You are the voice of Acme's help desk. ...",
+    tool_name="ask_acme",
+    tool_description="Look up orders, invoices and stock. Returns the answer.",
+)
+VoiceAgent(copy, work=work, voices=("Kore", "Charon"), voice="Kore")
+```
+
+`LiveCopy` checks itself when it is made: the progress and note lines must keep their `{request}`, `{status}` and `{heard}` placeholders, and the tool name must be an identifier.
+
+## Other options
+
+| `VoiceAgent(...)` | Default | Meaning |
+|---|---|---|
+| `copy` | required | persona, language, tool name and every line the model sees (`LiveCopy`) |
+| `work` | `None` | your handler; `None` is talk only |
+| `voices` / `voice` | `("Kore", "Charon")` / `None` | the voices a page may pick, and the default (Gemini's own when `None`) |
+| `model` | `gemini-4-live` | the Gemini Live model |
+| `smart_turn` | `True` | Smart Turn decides when the user is done; `False` leaves it to Google |
+| `api_key` | `GEMINI_API_KEY` | the Gemini key |
+| `allowed_origins` | `()` | exact origins of other sites that may connect and load the client |
+| `authorize` | `None` | your own check of each session request |
+
+For a transport of your own (not aiohttp), `await agent.load()` once (Smart Turn), then `agent.conversation(send_bytes, send_text, voice)` returns one session: feed it the page's frames with `feed_mic` and its control messages with `handle_control` from `cadence.local.server`.
+
+## Listening sounds per language
+
+The client holds no language. The words it weighs before a "hı hı" or a "hmm" (question words, the assistant's name, a call to someone else in the room) are `LiveCopy.listening`, sent to the page when a session starts. `voice_tr.LISTENING` is tuned on Turkish; `voice_en.LISTENING` only knows English question words, so give it your assistant's name: `dataclasses.replace(copy, listening=dataclasses.replace(voice_en.LISTENING, names=("aria",)))`. The recorded sounds themselves are the Turkish clips in `static/acks/` ("hmm" works in any language, "hı hı" mostly does); English clips are not made yet.
+
+## Verified
+
+- `make check`: ruff, mypy strict, every test (this API's own in `tests/test_voice_agent.py`; the browser client's life cycle in Node with a fake browser in `tests/test_local_client.py`: a denied microphone and a retry, stop while the browser asks, two starts at once, voices), the scenario replays.
+- In a clean virtualenv with only the `voice` extra: the package imports, Silero runs, Smart Turn downloads, matches its sha256 and runs.
+- Smart Turn's numpy features match transformers' to 5e-6 (`tests/test_local_whisper_features.py`); the bundled Silero gives the same probabilities as the LiveKit plugin's (max difference 0 on 124 windows).
+- The Dot page (`make voice-gemini`) runs on this API and opened a real Gemini Live session. A real microphone conversation on the refactored page has not been tested yet.

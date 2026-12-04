@@ -1,0 +1,29 @@
+{
+  "name": "tr_opener_never_on_two_turns_in_a_row",
+  "description": "Used on every turn the opener would be a tic: a turn without one follows every opener, and then replies that are still slow earn the next one.",
+  "locale": "tr",
+  "seed": 4,
+  "events": [
+    {"type": "reply_latency_measured", "t": 1.0, "latency_ms": 1000},
+    {"type": "reply_latency_measured", "t": 2.0, "latency_ms": 1100},
+    {"type": "user_speech_started", "t": 5.0},
+    {"type": "user_speech_ended", "t": 7.0},
+    {"type": "user_turn_committed", "t": 7.4, "text": "bana yarınki toplantıyı özetler misin"},
+    {"type": "user_speech_started", "t": 12.0},
+    {"type": "user_speech_ended", "t": 14.0},
+    {"type": "user_turn_committed", "t": 14.4, "text": "peki öbür gün neler var bakar mısın"},
+    {"type": "user_speech_started", "t": 20.0},
+    {"type": "user_speech_ended", "t": 22.0},
+    {"type": "user_turn_committed", "t": 22.4, "text": "onu da bir hafta sonrası için söyler misin"}
+  ],
+  "expect": {
+    "counts": {
+      "opener": 2,
+      "filler": 0
+    },
+    "reasons": {
+      "slow_enough": 2,
+      "cooldown": 1
+    }
+  }
+}

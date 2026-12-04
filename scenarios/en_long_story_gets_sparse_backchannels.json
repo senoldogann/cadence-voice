@@ -1,0 +1,29 @@
+{
+  "name": "en_long_story_gets_sparse_backchannels",
+  "description": "The same sparse rhythm in English.",
+  "locale": "en",
+  "seed": 7,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 2.0, "text": "so yesterday after work", "final": true},
+    {"type": "user_transcript", "t": 4.0, "text": "I went out with a friend", "final": true},
+    {"type": "user_transcript", "t": 7.0, "text": "and I ran into an old colleague", "final": true},
+    {"type": "user_transcript", "t": 9.5, "text": "we hadn't seen each other for years", "final": true},
+    {"type": "user_transcript", "t": 12.0, "text": "so we talked about the old days", "final": true},
+    {"type": "user_speech_ended", "t": 12.5}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 2
+    },
+    "functions": [
+      "continue",
+      "continue"
+    ],
+    "reasons": {
+      "too_early": 1,
+      "cooldown": 2,
+      "clause_boundary": 2
+    }
+  }
+}

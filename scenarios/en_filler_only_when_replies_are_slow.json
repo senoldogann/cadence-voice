@@ -1,0 +1,21 @@
+{
+  "name": "en_filler_only_when_replies_are_slow",
+  "description": "Latency-aware fillers work the same way in English.",
+  "locale": "en",
+  "seed": 4,
+  "events": [
+    {"type": "reply_latency_measured", "t": 3.0, "latency_ms": 2000},
+    {"type": "reply_latency_measured", "t": 9.0, "latency_ms": 2100},
+    {"type": "user_speech_started", "t": 12.0},
+    {"type": "user_speech_ended", "t": 14.0},
+    {"type": "user_turn_committed", "t": 14.4, "text": "can you summarize tomorrow's meeting for me"}
+  ],
+  "expect": {
+    "counts": {
+      "filler": 1
+    },
+    "reasons": {
+      "slow_replies": 1
+    }
+  }
+}

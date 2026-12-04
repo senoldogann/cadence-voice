@@ -1,0 +1,28 @@
+{
+  "name": "tr_filler_stops_once_the_pipeline_is_fast_again",
+  "description": "The filler does not feed on itself: only filler-free latencies are measured, so three fast replies bring the median back under the trigger.",
+  "locale": "tr",
+  "seed": 4,
+  "events": [
+    {"type": "reply_latency_measured", "t": 1.0, "latency_ms": 2000},
+    {"type": "reply_latency_measured", "t": 2.0, "latency_ms": 2200},
+    {"type": "user_speech_started", "t": 5.0},
+    {"type": "user_speech_ended", "t": 7.0},
+    {"type": "user_turn_committed", "t": 7.4, "text": "bana yarınki toplantıyı özetler misin"},
+    {"type": "reply_latency_measured", "t": 9.0, "latency_ms": 400},
+    {"type": "reply_latency_measured", "t": 12.0, "latency_ms": 420},
+    {"type": "reply_latency_measured", "t": 15.0, "latency_ms": 380},
+    {"type": "user_speech_started", "t": 20.0},
+    {"type": "user_speech_ended", "t": 22.0},
+    {"type": "user_turn_committed", "t": 22.4, "text": "peki ya öbür gün neler var"}
+  ],
+  "expect": {
+    "counts": {
+      "filler": 1
+    },
+    "reasons": {
+      "slow_replies": 1,
+      "fast_enough": 1
+    }
+  }
+}

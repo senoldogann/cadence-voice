@@ -1,0 +1,27 @@
+{
+  "name": "tr_negation_follows_the_cue_and_stops_at_the_clause_edge",
+  "description": "'yok yok' is an interjection before the cue, not a negation of it.",
+  "locale": "tr",
+  "seed": 3,
+  "settings": {
+    "backchannel_cooldown_s": 0.0
+  },
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 4.0, "text": "yok yok işler çok kötü gidiyor", "final": true},
+    {"type": "user_transcript", "t": 8.0, "text": "yok, işler çok kötü gidiyor", "final": true},
+    {"type": "user_speech_ended", "t": 8.5}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 2
+    },
+    "functions": [
+      "empathy",
+      "empathy"
+    ],
+    "reasons": {
+      "negative_cue": 2
+    }
+  }
+}

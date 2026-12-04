@@ -1,0 +1,20 @@
+{
+  "name": "tr_agent_speaking_blocks_backchannel",
+  "description": "While the agent itself is talking, no quiet acknowledgement is layered on top.",
+  "locale": "tr",
+  "seed": 1,
+  "events": [
+    {"type": "agent_state_changed", "t": 0.5, "state": "speaking"},
+    {"type": "user_speech_started", "t": 1.0},
+    {"type": "user_transcript", "t": 5.0, "text": "bence bu böyle olmaz bir şeyler yapmalıyız", "final": true},
+    {"type": "user_speech_ended", "t": 5.5}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 0
+    },
+    "reasons": {
+      "agent_speaking": 1
+    }
+  }
+}

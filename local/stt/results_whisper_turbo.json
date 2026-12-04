@@ -1,0 +1,389 @@
+{
+ "summary": {
+  "candidate": "mlx-whisper large-v3-turbo",
+  "utterances": 36,
+  "sentences": 12,
+  "repeats": 3,
+  "wer_pct": 5.5,
+  "final_ms": {
+   "n": 36,
+   "p50": 2846.225770539604,
+   "p95": 3701.0430830996484,
+   "worst": 4015.100375050679
+  },
+  "missing_final": 0,
+  "first_complete_ms": {
+   "n": 0,
+   "p50": null,
+   "p95": null,
+   "worst": null
+  },
+  "peak_rss_mb": 660.4,
+  "load_ms": 1286,
+  "load1_before": 10.43,
+  "load1_after": 31.82,
+  "download_s": 0.3
+ },
+ "records": [
+  {
+   "text": "Merhaba, bugün hava çok güzel.",
+   "final_text": "Merhaba, bugün hava çok güzel.",
+   "final_ms": 2364.933416014537,
+   "first_complete_ms": null,
+   "edits": 0,
+   "ref_words": 5,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Yarın saat kaçta toplantım var?",
+   "final_text": "Yarım saat kaçta toplantım var?",
+   "final_ms": 2773.6518748570234,
+   "first_complete_ms": null,
+   "edits": 1,
+   "ref_words": 5,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Lütfen bana en yakın eczanenin nerede olduğunu söyler misin?",
+   "final_text": "Lütfen bana en yakın eczanenin nerede olduğunu söyler misin?",
+   "final_ms": 2795.4745409078896,
+   "first_complete_ms": null,
+   "edits": 0,
+   "ref_words": 9,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Şu anda ofisteyim ve öğleden sonra üç buçukta seninle konuşabilirim.",
+   "final_text": "Şu anda ofisteyim ve öğleden sonra 3.30'da seninle konuşabilirim.",
+   "final_ms": 3093.38325005956,
+   "first_complete_ms": null,
+   "edits": 1,
+   "ref_words": 10,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Toplantıyı 15 Aralık 2026 tarihine ertelemek istiyorum.",
+   "final_text": "Toplantıyı 15 Aralık 2026 tarihine ertelemek istiyorum.",
+   "final_ms": 2965.4897910077125,
+   "first_complete_ms": null,
+   "edits": 0,
+   "ref_words": 11,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Sepetimde 12 ürün var ve toplam tutar 349 lira.",
+   "final_text": "Tepetimde 12 ürün var ve toplam tutar 349 lira.",
+   "final_ms": 3180.8191670570523,
+   "first_complete_ms": null,
+   "edits": 1,
+   "ref_words": 13,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Çocuklar için şöyle bir çorba ve ızgara köfte yaptık, üstüne de tatlı olarak sütlaç yedik.",
+   "final_text": "Çocuklar için şöyle bir çorba ve ızgara köfte yaptık, üstüne de tatlı olarak sütlaç yedik.",
+   "final_ms": 2658.5992919281125,
+   "first_complete_ms": null,
+   "edits": 0,
+   "ref_words": 15,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "İstanbul'dan Ankara'ya giden son tren ne zaman kalkıyor?",
+   "final_text": "İstanbul'dan Ankara'ya giden son tren ne zaman kalkıyor?",
+   "final_ms": 2556.5379159525037,
+   "first_complete_ms": null,
+   "edits": 0,
+   "ref_words": 8,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Çığlık atan öğrenciler şaşkınlıkla güneşe baktı.",
+   "final_text": "Çılık atan öğrenciler şaşkınlıkla güneşe baktı.",
+   "final_ms": 2800.984041998163,
+   "first_complete_ms": null,
+   "edits": 1,
+   "ref_words": 6,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Telefonumun şarjı bitmek üzere, lütfen beni yarın sabah yedide uyandır.",
+   "final_text": "Telefonumun şarjı bitmek üzere, lütfen beni yarın sabah 7'de uyandır.",
+   "final_ms": 3124.4165420066565,
+   "first_complete_ms": null,
+   "edits": 1,
+   "ref_words": 10,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Bugün hangi filmleri izleyebiliriz?",
+   "final_text": "Bugün hangi filmleri izleyebiliriz?",
+   "final_ms": 3150.8769588544965,
+   "first_complete_ms": null,
+   "edits": 0,
+   "ref_words": 4,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Annem akşam yemeği için Kayseri'den gelen mantıyı pişirdi ve hepimiz çok mutlu olduk.",
+   "final_text": "Anlam akşam yemeği için Kayseri'den gelen mantıyı pişirdi ve hepimiz çok mutlu olduk.",
+   "final_ms": 3865.8409581985325,
+   "first_complete_ms": null,
+   "edits": 1,
+   "ref_words": 13,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Merhaba, bugün hava çok güzel.",
+   "final_text": "Merhaba, bugün hava çok güzel.",
+   "final_ms": 2690.3806251939386,
+   "first_complete_ms": null,
+   "edits": 0,
+   "ref_words": 5,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Yarın saat kaçta toplantım var?",
+   "final_text": "Yarım saat kaçta toplantım var?",
+   "final_ms": 2316.8689170852304,
+   "first_complete_ms": null,
+   "edits": 1,
+   "ref_words": 5,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Lütfen bana en yakın eczanenin nerede olduğunu söyler misin?",
+   "final_text": "Lütfen bana en yakın eczanenin nerede olduğunu söyler misin?",
+   "final_ms": 3147.5291249807924,
+   "first_complete_ms": null,
+   "edits": 0,
+   "ref_words": 9,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Şu anda ofisteyim ve öğleden sonra üç buçukta seninle konuşabilirim.",
+   "final_text": "Şu anda ofisteyim ve öğleden sonra 3.30'da seninle konuşabilirim.",
+   "final_ms": 2801.866084104404,
+   "first_complete_ms": null,
+   "edits": 1,
+   "ref_words": 10,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Toplantıyı 15 Aralık 2026 tarihine ertelemek istiyorum.",
+   "final_text": "Toplantıyı 15 Aralık 2026 tarihine ertelemek istiyorum.",
+   "final_ms": 2617.26808315143,
+   "first_complete_ms": null,
+   "edits": 0,
+   "ref_words": 11,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Sepetimde 12 ürün var ve toplam tutar 349 lira.",
+   "final_text": "Tepetimde 12 ürün var ve toplam tutar 349 lira.",
+   "final_ms": 2136.43129193224,
+   "first_complete_ms": null,
+   "edits": 1,
+   "ref_words": 13,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Çocuklar için şöyle bir çorba ve ızgara köfte yaptık, üstüne de tatlı olarak sütlaç yedik.",
+   "final_text": "Çocuklar için şöyle bir çorba ve ızgara köfte yaptık, üstüne de tatlı olarak sütlaç yedik.",
+   "final_ms": 1978.3136660698801,
+   "first_complete_ms": null,
+   "edits": 0,
+   "ref_words": 15,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "İstanbul'dan Ankara'ya giden son tren ne zaman kalkıyor?",
+   "final_text": "İstanbul'dan Ankara'ya giden son tren ne zaman kalkıyor?",
+   "final_ms": 3452.3223750293255,
+   "first_complete_ms": null,
+   "edits": 0,
+   "ref_words": 8,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Çığlık atan öğrenciler şaşkınlıkla güneşe baktı.",
+   "final_text": "Çılık atan öğrenciler şaşkınlıkla güneşe baktı.",
+   "final_ms": 2497.894666856155,
+   "first_complete_ms": null,
+   "edits": 1,
+   "ref_words": 6,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Telefonumun şarjı bitmek üzere, lütfen beni yarın sabah yedide uyandır.",
+   "final_text": "Telefonumun şarjı bitmek üzere, lütfen beni yarın sabah 7'de uyandır.",
+   "final_ms": 3145.5895830877125,
+   "first_complete_ms": null,
+   "edits": 1,
+   "ref_words": 10,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Bugün hangi filmleri izleyebiliriz?",
+   "final_text": "Bugün hangi filmleri izleyebiliriz?",
+   "final_ms": 2749.8275409452617,
+   "first_complete_ms": null,
+   "edits": 0,
+   "ref_words": 4,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Annem akşam yemeği için Kayseri'den gelen mantıyı pişirdi ve hepimiz çok mutlu olduk.",
+   "final_text": "Anlam akşam yemeği için Kayseri'den gelen mantıyı pişirdi ve hepimiz çok mutlu olduk.",
+   "final_ms": 2815.143750049174,
+   "first_complete_ms": null,
+   "edits": 1,
+   "ref_words": 13,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Merhaba, bugün hava çok güzel.",
+   "final_text": "Merhaba, bugün hava çok güzel.",
+   "final_ms": 2807.4327500071377,
+   "first_complete_ms": null,
+   "edits": 0,
+   "ref_words": 5,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Yarın saat kaçta toplantım var?",
+   "final_text": "Yarım saat kaçta toplantım var?",
+   "final_ms": 2651.005458086729,
+   "first_complete_ms": null,
+   "edits": 1,
+   "ref_words": 5,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Lütfen bana en yakın eczanenin nerede olduğunu söyler misin?",
+   "final_text": "Lütfen bana en yakın eczanenin nerede olduğunu söyler misin?",
+   "final_ms": 3153.5989998374134,
+   "first_complete_ms": null,
+   "edits": 0,
+   "ref_words": 9,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Şu anda ofisteyim ve öğleden sonra üç buçukta seninle konuşabilirim.",
+   "final_text": "Şu anda ofisteyim ve öğleden sonra 3.30'da seninle konuşabilirim.",
+   "final_ms": 4015.100375050679,
+   "first_complete_ms": null,
+   "edits": 1,
+   "ref_words": 10,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Toplantıyı 15 Aralık 2026 tarihine ertelemek istiyorum.",
+   "final_text": "Toplantıyı 15 Aralık 2026 tarihine ertelemek istiyorum.",
+   "final_ms": 3071.616832865402,
+   "first_complete_ms": null,
+   "edits": 0,
+   "ref_words": 11,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Sepetimde 12 ürün var ve toplam tutar 349 lira.",
+   "final_text": "Tepetimde 12 ürün var ve toplam tutar 349 lira.",
+   "final_ms": 2867.594749899581,
+   "first_complete_ms": null,
+   "edits": 1,
+   "ref_words": 13,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Çocuklar için şöyle bir çorba ve ızgara köfte yaptık, üstüne de tatlı olarak sütlaç yedik.",
+   "final_text": "Çocuklar için şöyle bir çorba ve ızgara köfte yaptık, üstüne de tatlı olarak sütlaç yedik.",
+   "final_ms": 2959.0700829867274,
+   "first_complete_ms": null,
+   "edits": 0,
+   "ref_words": 15,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "İstanbul'dan Ankara'ya giden son tren ne zaman kalkıyor?",
+   "final_text": "İstanbul'dan Ankara'ya giden son tren ne zaman kalkıyor?",
+   "final_ms": 3406.190084060654,
+   "first_complete_ms": null,
+   "edits": 0,
+   "ref_words": 8,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Çığlık atan öğrenciler şaşkınlıkla güneşe baktı.",
+   "final_text": "Çılık atan öğrenciler şaşkınlıkla güneşe baktı.",
+   "final_ms": 3233.311624964699,
+   "first_complete_ms": null,
+   "edits": 1,
+   "ref_words": 6,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Telefonumun şarjı bitmek üzere, lütfen beni yarın sabah yedide uyandır.",
+   "final_text": "Telefonumun şarjı bitmek üzere, lütfen beni yarın sabah 7'de uyandır.",
+   "final_ms": 3191.2193750031292,
+   "first_complete_ms": null,
+   "edits": 1,
+   "ref_words": 10,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Bugün hangi filmleri izleyebiliriz?",
+   "final_text": "Bugün hangi filmleri izleyebiliriz?",
+   "final_ms": 2824.856791179627,
+   "first_complete_ms": null,
+   "edits": 0,
+   "ref_words": 4,
+   "n_volatile": 0,
+   "n_final": 1
+  },
+  {
+   "text": "Annem akşam yemeği için Kayseri'den gelen mantıyı pişirdi ve hepimiz çok mutlu olduk.",
+   "final_text": "Anlam akşam yemeği için Kayseri'den gelen mantıyı pişirdi ve hepimiz çok mutlu olduk.",
+   "final_ms": 3646.110458066687,
+   "first_complete_ms": null,
+   "edits": 1,
+   "ref_words": 13,
+   "n_volatile": 0,
+   "n_final": 1
+  }
+ ]
+}

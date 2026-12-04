@@ -1,0 +1,18 @@
+.venv/
+.env
+__pycache__/
+*.egg-info/
+dist/
+.coverage
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# runtime output
+metrics/
+recordings/
+/models/
+
+# compiled helper, build from cadence_stt.swift
+local/stt/cadence_stt
+voice-samples/

@@ -1,0 +1,237 @@
+"""End to end timing of the local voice loop, with a virtual microphone.
+
+    nice -n 19 .venv/bin/python -m cadence.local --brain front --port 18781 &
+    nice -n 19 .venv/bin/python local/bench_loop_e2e.py --port 18781
+
+A macOS `say` voice (Yelda) plays the user: each sentence is streamed over the WebSocket in real
+time, 20 ms per frame, like the page's microphone, followed by silence. Measured, per sentence:
+
+  first sound   end of the user's speech  -> first audio byte of any kind (opener or answer)
+  answer        end of the user's speech  -> first audio byte of the reply itself
+  barge-in      first sample of the user's interruption -> the ``stop`` message
+
+"End of speech" is the last loud sample the client sent (trailing silence of the recording is
+cut), so the endpointing delay of the detector is *inside* every number. No echo, no noise, one
+clean voice: this measures the pipeline, not a room; the real microphone decides.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import statistics
+import subprocess
+import tempfile
+import time
+import wave
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import aiohttp
+
+FRAME = 320  # 20 ms at 16 kHz
+CLIP_BYTES = 9000  # bigger than any streamed piece of speech
+SENTENCES = [
+    "Merhaba, bugün nasılsın?",
+    "Yarın sabah erken kalkmam gerekiyor, ne önerirsin?",
+    "Bir toplantıya hazırlanıyorum ama biraz gerginim.",
+    "Sence hafta sonu için güzel bir plan ne olabilir?",
+    "Bugün işte çok yoruldum, canım hiçbir şey yapmak istemiyor.",
+    "Türkiye'nin başkenti neresidir, biliyor musun?",
+    "Kahve mi çay mı içmeliyim şu an, karar veremedim.",
+    "Çocukken en sevdiğin oyun neydi, hiç düşündün mü?",
+]
+BARGE_IN = "Dur dur, bir saniye, şunu sormam gerekiyor."
+
+
+def render(voice: str, text: str) -> bytes:
+    """16 kHz mono s16le of ``text`` with silence trimmed from both ends."""
+    with tempfile.TemporaryDirectory() as folder:
+        aiff, wav = Path(folder) / "s.aiff", Path(folder) / "s.wav"
+        subprocess.run(["say", "-v", voice, "-o", str(aiff), text], check=True)
+        subprocess.run(
+            ["afconvert", "-f", "WAVE", "-d", "LEI16@16000", "-c", "1", str(aiff), str(wav)],
+            check=True,
+        )
+        with wave.open(str(wav)) as handle:
+            pcm = handle.readframes(handle.getnframes())
+    samples = memoryview(pcm).cast("h")
+    loud = [i for i, v in enumerate(samples) if abs(v) > 1500]
+    return pcm[loud[0] * 2 : (loud[-1] + 1) * 2]
+
+
+@dataclass
+class Result:
+    first_sound_ms: float | None = None
+    answer_ms: float | None = None
+    opener: bool = False
+    log: list[str] = field(default_factory=list)
+
+
+async def play(ws: aiohttp.ClientWebSocketResponse, pcm: bytes, stamp: dict[str, float]) -> None:
+    """Send ``pcm`` in real time; records when the first and the last frame went out."""
+    step = FRAME * 2
+    deadline = time.perf_counter()
+    for offset in range(0, len(pcm), step):
+        now = time.perf_counter()
+        stamp.setdefault("first", now)
+        await ws.send_bytes(pcm[offset : offset + step].ljust(step, b"\0"))
+        stamp["last"] = time.perf_counter()
+        deadline += 0.02
+        await asyncio.sleep(max(0.0, deadline - time.perf_counter()))
+
+
+async def silence(ws: aiohttp.ClientWebSocketResponse, seconds: float) -> None:
+    deadline = time.perf_counter()
+    for _ in range(int(seconds / 0.02)):
+        await ws.send_bytes(bytes(FRAME * 2))
+        deadline += 0.02
+        await asyncio.sleep(max(0.0, deadline - time.perf_counter()))
+
+
+class Listener:
+    """Reads everything the server sends and keeps the arrival times."""
+
+    def __init__(self, ws: aiohttp.ClientWebSocketResponse) -> None:
+        self.ws = ws
+        self.audio: list[tuple[float, bool, int]] = []  # (time, inside a speech phase, bytes)
+        self.stops: list[float] = []
+        self.speech_phase = False
+        self.speech_ended = asyncio.Event()
+        self.task = asyncio.create_task(self._run())
+
+    async def _run(self) -> None:
+        async for message in self.ws:
+            now = time.perf_counter()
+            if message.type == aiohttp.WSMsgType.BINARY:
+                self.audio.append((now, self.speech_phase, len(message.data)))
+            elif message.type == aiohttp.WSMsgType.TEXT:
+                data = json.loads(message.data)
+                if data["type"] == "speech":
+                    self.speech_phase = data["phase"] == "start"
+                    if self.speech_phase:
+                        self.speech_ended.clear()
+                    else:
+                        self.speech_ended.set()
+                elif data["type"] == "stop":
+                    self.stops.append(now)
+                    self.speech_phase = False
+
+    async def let_it_finish(self, ws: aiohttp.ClientWebSocketResponse, since: float) -> None:
+        """Act as a listener who hears the whole reply: wait for the speech to end, then for the
+        audio sent since ``since`` to have played (the server assumes a speaker that plays)."""
+        deadline = time.perf_counter() + 25
+        while not self.speech_ended.is_set() and time.perf_counter() < deadline:
+            await silence(ws, 0.1)
+        sounds = [(t, n) for t, _, n in self.audio if t >= since]
+        if sounds:
+            left = sounds[0][0] + sum(n for _, n in sounds) / 48000 - time.perf_counter()
+            if left > 0:
+                await silence(ws, left + 0.2)
+
+    def since(self, t0: float) -> tuple[float | None, float | None, bool]:
+        """(first sound, first reply sound, opener played) after ``t0``, in ms.
+
+        The synthesizer streams ~80 ms pieces (3840 bytes); a pre-rendered clip ("hmm") is one
+        frame of at least 0.3 s, so size tells them apart.
+        """
+        sounds = [(t, n) for t, _, n in self.audio if t >= t0]
+        first = (sounds[0][0] - t0) * 1000 if sounds else None
+        answer = next(((t - t0) * 1000 for t, n in sounds if n < CLIP_BYTES), None)
+        opener = bool(sounds) and sounds[0][1] >= CLIP_BYTES
+        return first, answer, opener
+
+
+async def main_async(args: argparse.Namespace) -> None:
+    sentences = [render(args.voice, text) for text in (args.say or SENTENCES)]
+    barge = render(args.voice, BARGE_IN)
+    turns: list[Result] = []
+    stops: list[float] = []
+    async with (
+        aiohttp.ClientSession() as http,
+        http.ws_connect(f"http://127.0.0.1:{args.port}/ws", max_msg_size=1 << 22) as ws,
+    ):
+        await ws.receive()  # hello
+        listener = Listener(ws)
+        await asyncio.sleep(1.0)
+        for index, pcm in enumerate(sentences * args.rounds):
+            stamp: dict[str, float] = {}
+            await play(ws, pcm, stamp)
+            end = stamp["last"]
+            await silence(ws, args.wait)  # the reply comes during this silence
+            first, answer, opener = listener.since(end)
+            await listener.let_it_finish(ws, end)
+            turns.append(Result(first, answer, opener))
+            print(
+                f"{index + 1:2d} first sound {first and round(first)} ms"
+                f"{' (opener)' if opener else ''}, reply {answer and round(answer)} ms",
+                flush=True,
+            )
+            await asyncio.sleep(args.gap)
+        # barge-in: make it talk, then talk over it
+        for _ in range(args.barge_rounds):
+            stamp = {}
+            await play(ws, sentences[1], stamp)
+            end_speech = time.perf_counter()
+            deadline = end_speech + 6
+            while time.perf_counter() < deadline:  # wait for the reply to be audible
+                await silence(ws, 0.1)
+                if any(t >= end_speech and n < CLIP_BYTES for t, _, n in listener.audio):
+                    break
+            await silence(ws, 0.4)
+            before = len(listener.stops)
+            stamp = {}
+            await play(ws, barge, stamp)
+            await silence(ws, 0.6)
+            if len(listener.stops) > before:
+                stops.append((listener.stops[before] - stamp["first"]) * 1000)
+                print(f"barge-in stop after {stops[-1]:.0f} ms", flush=True)
+            else:
+                print("barge-in: no stop (the reply was not playing)", flush=True)
+            await silence(ws, 1.0)
+            await asyncio.sleep(args.gap)
+
+    def report(name: str, values: list[float]) -> None:
+        if not values:
+            print(f"{name}: no data")
+            return
+        ordered = sorted(values)
+        p95 = ordered[min(len(ordered) - 1, round(0.95 * len(ordered)) - 1)]
+        print(
+            f"{name}: p50 {statistics.median(values):.0f} ms, p95 {p95:.0f}, "
+            f"min {ordered[0]:.0f}, max {ordered[-1]:.0f} (n={len(values)})"
+        )
+
+    print("---")
+    report(
+        "first sound after the user stops", [t.first_sound_ms for t in turns if t.first_sound_ms]
+    )
+    report(
+        "first sound, turns with an opener",
+        [t.first_sound_ms for t in turns if t.opener and t.first_sound_ms],
+    )
+    report("reply first sound", [t.answer_ms for t in turns if t.answer_ms])
+    report("barge-in stop", stops)
+    print(
+        f"turns {len(turns)}, openers {sum(t.opener for t in turns)}, load {os.getloadavg()[0]:.1f}"
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--port", type=int, default=18781)
+    parser.add_argument("--voice", default="Yelda")
+    parser.add_argument(
+        "--say", action="append", help="user sentence (repeatable); replaces the built-in ones"
+    )
+    parser.add_argument("--rounds", type=int, default=1)
+    parser.add_argument("--barge-rounds", type=int, default=4)
+    parser.add_argument("--wait", type=float, default=5.0, help="seconds of silence per turn")
+    parser.add_argument("--gap", type=float, default=0.5)
+    asyncio.run(main_async(parser.parse_args()))
+
+
+if __name__ == "__main__":
+    main()

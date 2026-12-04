@@ -1,0 +1,19 @@
+{
+  "name": "en_bad_news_gets_empathy",
+  "description": "Empathy for heavy news, in English.",
+  "locale": "en",
+  "seed": 3,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 4.0, "text": "I had a really terrible day at work today", "final": true},
+    {"type": "user_speech_ended", "t": 4.5}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 1
+    },
+    "functions": [
+      "empathy"
+    ]
+  }
+}

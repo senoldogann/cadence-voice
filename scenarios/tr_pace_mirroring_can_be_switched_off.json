@@ -1,0 +1,20 @@
+{
+  "name": "tr_pace_mirroring_can_be_switched_off",
+  "description": "The setting wins over a clearly fast talker.",
+  "locale": "tr",
+  "seed": 5,
+  "settings": {
+    "pace_mirroring_enabled": false
+  },
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_speech_ended", "t": 4.0},
+    {"type": "user_turn_committed", "t": 4.4, "text": "yarın sabah dokuzda ofise gelip raporu teslim etmem lazım ama yolda trafik olabilir diye endişeleniyorum"}
+  ],
+  "expect": {
+    "paces": [],
+    "reasons": {
+      "disabled": 1
+    }
+  }
+}

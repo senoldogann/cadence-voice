@@ -1,0 +1,149 @@
+"""The MLX brain's cache bookkeeping, with a fake engine: no model, no GPU."""
+
+import asyncio
+from collections.abc import Iterator
+
+from cadence.local.mlx_brain import MlxBrain
+
+
+class FakeEngine:
+    """Characters are tokens. The cache is a list; like the real one, the last token that was
+    sampled is not in it (it is fed only when the next one is wanted)."""
+
+    def __init__(self, replies: list[str], *, trimmable: bool = True) -> None:
+        self.replies = list(replies)
+        self.trimmable = trimmable
+        self.cache: list[int] = []
+        self.fed: list[int] = []  # how many prompt tokens each stream() call was given
+        self.loaded = 0
+
+    def load(self) -> None:
+        self.loaded += 1
+
+    def encode(self, messages: list[dict[str, str]]) -> list[int]:
+        text = "".join(f"<{m['role']}>{m['content']}</>" for m in messages) + "<model>"
+        return [ord(c) for c in text]
+
+    def trim(self, count: int) -> None:
+        if not count:
+            return
+        if self.trimmable:
+            del self.cache[len(self.cache) - count :]
+        else:
+            self.cache.clear()
+
+    def reset(self) -> None:
+        self.cache.clear()
+
+    def offset(self) -> int:
+        return len(self.cache)
+
+    def stream(self, ids: list[int], max_tokens: int) -> Iterator[tuple[str, int]]:
+        self.fed.append(len(ids))
+        self.cache.extend(ids)
+        reply = self.replies.pop(0) if self.replies else "Tamam."
+        for index, char in enumerate(reply[:max_tokens]):
+            yield char, ord(char)
+            if index < len(reply) - 1:
+                self.cache.append(ord(char))  # processed when the next token is wanted
+
+
+async def collect(brain: MlxBrain, text: str, notes: list[str] | None = None) -> list[str]:
+    return [piece async for piece in brain.reply(text, notes or [])]
+
+
+async def test_a_turn_streams_pieces_the_first_with_at_least_three_words() -> None:
+    brain = MlxBrain(FakeEngine(["Tabii, bence haklısın. Başka bir şey var mı?"]))
+    pieces = await collect(brain, "Bence haklıydım")
+    assert pieces == ["Tabii, bence haklısın.", "Başka bir şey var mı?"]
+    await brain.aclose()
+
+
+async def test_the_second_turn_reads_only_what_is_new() -> None:
+    engine = FakeEngine(["Tabii, evet.", "Güzel, devam et."])
+    brain = MlxBrain(engine)
+    await brain.warm_up()
+    await collect(brain, "merhaba")
+    await collect(brain, "nasılsın bugün")
+    whole = len(engine.encode(brain._messages("nasılsın bugün")))
+    assert engine.fed[-1] < whole / 3  # the persona and the first exchange were not re-read
+    assert engine.fed[-1] < 80  # the new user turn and the template marks
+    await brain.aclose()
+
+
+async def test_warm_up_loads_once_and_leaves_no_history_behind() -> None:
+    engine = FakeEngine(["Merhaba."])
+    brain = MlxBrain(engine)
+    await brain.warm_up()
+    await brain.warm_up()
+    assert engine.loaded == 1
+    assert brain._history == []
+    await brain.aclose()
+
+
+async def test_an_answer_cut_short_is_remembered_only_as_far_as_it_was_given_out() -> None:
+    engine = FakeEngine(["Tabii, ilk kısım. İkinci kısım burada devam ediyor.", "Peki, tamam."])
+    brain = MlxBrain(engine)
+    stream = brain.reply("anlat", [])
+    first = await anext(stream)
+    await stream.aclose()  # the user cut in after the first piece
+    assert first == "Tabii, ilk kısım."
+    assert brain._history[-1] == {"role": "assistant", "content": "Tabii, ilk kısım."}
+    await collect(brain, "dur")
+    # the unspoken rest was cut off the cache, the shared start was kept
+    assert engine.fed[-1] < 40
+    await brain.aclose()
+
+
+async def test_a_note_goes_to_the_model_with_the_turn() -> None:
+    engine = FakeEngine(["Tamam."])
+    brain = MlxBrain(engine)
+    await collect(brain, "devam", ["Önceki cevap yarıda kesildi."])
+    assert "Önceki cevap yarıda kesildi." in brain._history[-2]["content"]
+    await brain.aclose()
+
+
+async def test_a_cache_that_cannot_be_cut_starts_over_without_breaking_the_turn() -> None:
+    engine = FakeEngine(["Tabii, bir.", "Peki, iki.", "Güzel, üç."], trimmable=False)
+    brain = MlxBrain(engine)
+    for text in ("bir", "iki", "üç"):
+        assert await collect(brain, text)
+    await brain.aclose()
+
+
+async def test_the_oldest_exchanges_are_dropped_when_the_conversation_gets_too_long() -> None:
+    engine = FakeEngine([f"Tabii, cevap {i}." for i in range(30)])
+    brain = MlxBrain(engine, persona="Kısa.", max_context_tokens=300, keep_tokens=100)
+    sizes = []
+    for i in range(30):
+        await collect(brain, f"soru {i} " + "kelime " * 5)
+        sizes.append(len(engine.encode(brain._messages("x"))))
+    assert max(sizes) <= 300 + 80  # never past the budget
+    assert brain._history[0]["content"] != "soru 0 " + "kelime " * 5
+    assert min(sizes[10:]) < 300 - 60  # it fell back to the floor, not by one exchange at a time
+    await brain.aclose()
+
+
+async def test_a_reply_before_any_warm_up_loads_the_model_itself() -> None:
+    engine = FakeEngine(["Tabii, buyur."])
+    brain = MlxBrain(engine)
+    assert await collect(brain, "merhaba")
+    assert engine.loaded == 1
+    await brain.aclose()
+
+
+async def test_a_long_conversation_is_cut_back_and_re_read_between_turns() -> None:
+    engine = FakeEngine([f"Tabii, cevap {i}." for i in range(40)])
+    brain = MlxBrain(
+        engine, persona="Kısa.", max_context_tokens=400, keep_tokens=100, idle_compact_tokens=250
+    )
+    await brain.warm_up()
+    fed_after_compaction = []
+    for i in range(40):
+        await collect(brain, f"soru {i} " + "kelime " * 5)
+        await asyncio.gather(*brain._background)  # the idle time before the next turn
+        fed_after_compaction.append(len(engine.encode(brain._messages("x"))))
+    assert max(fed_after_compaction) <= 250 + 80
+    # the turn right after a compaction reads only its own tokens, not the kept history
+    assert max(engine.fed[1:]) < 100
+    await brain.aclose()

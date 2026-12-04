@@ -1,0 +1,22 @@
+{
+  "name": "tr_backchannels_can_be_switched_off",
+  "description": "The setting wins over everything else.",
+  "locale": "tr",
+  "seed": 2,
+  "settings": {
+    "backchannel_enabled": false
+  },
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 4.0, "text": "dün akşam arkadaşımla buluşmaya gittim", "final": true},
+    {"type": "user_speech_ended", "t": 4.5}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 0
+    },
+    "reasons": {
+      "disabled": 1
+    }
+  }
+}

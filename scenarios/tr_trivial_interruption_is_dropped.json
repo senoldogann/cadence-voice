@@ -1,0 +1,21 @@
+{
+  "name": "tr_trivial_interruption_is_dropped",
+  "description": "A one-word fragment is not worth returning to.",
+  "locale": "tr",
+  "seed": 1,
+  "events": [
+    {"type": "agent_speech_interrupted", "t": 5.0, "spoken_text": "tamam"},
+    {"type": "user_speech_started", "t": 5.2},
+    {"type": "user_speech_ended", "t": 8.4},
+    {"type": "user_turn_committed", "t": 8.9, "text": "dur bir dakika ben cumayı tercih ederim"}
+  ],
+  "expect": {
+    "notes": [],
+    "counts": {
+      "context_note": 0
+    },
+    "reasons": {
+      "too_short": 1
+    }
+  }
+}
