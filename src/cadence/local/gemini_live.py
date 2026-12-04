@@ -107,8 +107,9 @@ WORK_WAITING_MAX_S = 10.0
 WORK_WAITING_LINES_MAX = 3
 WORK_TICK_S = 0.1  # how often the quiet is checked
 # An answer dropped up to its end (half a sentence's, or one for someone else) is let through
-# again once DROP_MAX_S pass with none of its audio, even if Google never closes it, so the next
-# answer is never lost and a long dropped answer never turns audible mid-sentence.
+# again once DROP_MAX_S pass with none of its audio, even if Google never closes it, so a long
+# dropped answer never turns audible mid-sentence. Limit: each dropped piece restarts the timer, so
+# if Google never closes it and the next answer starts within DROP_MAX_S, that answer is muted too.
 DROP_MAX_S = 6.0
 
 
