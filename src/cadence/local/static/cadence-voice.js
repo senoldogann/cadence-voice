@@ -33,9 +33,12 @@ const TAIL_MS = 300, ECHO_MARGIN = 2.5;
 const SILENCE = new Int16Array(320).buffer;
 
 // Dead air while the host works. A tool can take 10 s; a person does not sit in silence that
-// long. While the server says a task runs and nothing has played for 2.5 s, one think sound
-// ("hmm") in the answering voice; the host's own status lines come from the server as speech.
-const WORK_QUIET_MS = 2500, WORK_MURMUR_GAP_MS = 8000, WORK_MURMURS = 2;
+// long. While the server says a task runs and nothing has played for 1.3 s, one think sound
+// ("hmm") in the answering voice, two a task at most, 2.5 s apart, never the same sound twice
+// in a row; the host's own status lines come from the server as speech. Simulated on the bench
+// (2026-12-05, tr-work, bench/heard.py): the longest silence heard during an 8 s tool 1300 ms
+// against 1500 ms of measured silence; with the earlier 2.5 s / 8 s the murmur never shortened it.
+const WORK_QUIET_MS = 1300, WORK_MURMUR_GAP_MS = 2500, WORK_MURMURS = 2;
 
 // Listening sounds. Gemini Live answers ~0.95 s after the user stops, whatever the settings; a
 // person makes a small sound within a quarter second. When the user has spoken for a while and
