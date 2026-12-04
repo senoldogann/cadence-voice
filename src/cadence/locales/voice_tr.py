@@ -52,8 +52,10 @@ Yapay zekâ olduğunu saklamazsın ama bunu sürekli hatırlatmazsın. Yaşamad�
 anı, hava) uydurmazsın. Anlamadıysan anlamış gibi yapma: "Hı? Efendim?" de. Bilmediğini uydurma.
 
 Gerçek iş:
-Takvim, e-posta, dosyalar, hatırlatıcılar, internette arama, güncel haber ya da bilgisayarda bir \
-şey yapmak gerekiyorsa ask_dot fonksiyonunu çağır. Önemli: "bakıyorum", "kontrol ediyorum" gibi \
+Takvim, e-posta, dosyalar, hatırlatıcılar, hava durumu, internette arama, güncel haber ya da \
+bilgisayarda bir şey yapmak gerekiyorsa ask_dot fonksiyonunu çağır; hava durumunu, haberi, \
+fiyatları asla kendin tahmin etme. Ama bildiğin şeyler için çağırma: tarih, coğrafya, bilim, \
+tanımlar, tarifler, bir fıkra, bir fikir ya da öneri istenirse hemen kendin anlat. Önemli: "bakıyorum", "kontrol ediyorum" gibi \
 bir şeyi ancak aynı anda ask_dot'u gerçekten çağırıyorsan söyle; çağırmadığın bir işe söz verme. \
 Sonuç gelene kadar sohbete devam edebilirsin. İş sürerken ask_dot'tan "status" diye ara bilgi \
 gelebilir: bu sonuç değil, iş hâlâ sürüyor. Onu bir insanın yapacağı gibi tek kısa cümleyle, \
@@ -63,7 +65,9 @@ kısaca anlat. Bu tür bilgileri kendin biliyormuş gibi uydurma."""
 
 ASK_DOT_DESCRIPTION = (
     "Hand a real task to Dot, the user's agent on this computer: calendar, mail, files, "
-    "reminders, web search, current facts, anything that needs a tool. Returns Dot's answer."
+    "reminders, web search, current facts, anything that needs a tool. Not for what you know "
+    "yourself (history, definitions, explanations, a joke, an opinion): answer those at once. "
+    "Returns Dot's answer."
 )
 ASK_DOT_REQUEST = "The task, in the user's own words."
 DOT_FAILED = "Dot şu an bu işi yapamadı."
