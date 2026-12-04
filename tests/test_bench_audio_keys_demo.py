@@ -347,6 +347,33 @@ def test_test_controls_reach_the_gemini_server(monkeypatch: pytest.MonkeyPatch, 
     assert seen["test_controls"] is flag
 
 
+@pytest.mark.parametrize("flag", [True, False])
+def test_the_addressee_judge_flag_reaches_the_gemini_agent(
+    monkeypatch: pytest.MonkeyPatch, flag: bool
+) -> None:
+    import sys
+
+    from cadence import voice as agent
+    from cadence.local import __main__ as voice
+
+    monkeypatch.setenv(KEY_NAME, "test-key")
+    monkeypatch.delenv("CADENCE_ADDRESSEE_JUDGE", raising=False)
+    made: list[agent.VoiceAgent] = []
+    app = agent.VoiceAgent.app
+
+    def spy(self: agent.VoiceAgent, **options: Any) -> Any:
+        made.append(self)
+        return app(self, **options)
+
+    monkeypatch.setattr(agent.VoiceAgent, "app", spy)
+    monkeypatch.setattr(voice, "serve", lambda app, port: None)
+    monkeypatch.setattr(voice, "check_port", lambda port: None)
+    argv = ["cadence-voice", "--gemini", "--port", "18996"]
+    monkeypatch.setattr(sys, "argv", argv + (["--addressee-judge"] if flag else []))
+    voice.main()
+    assert made[0].addressee_judge is flag  # off unless asked for
+
+
 def test_every_cadence_bench_option_has_help() -> None:
     from cadence.bench import cli
 

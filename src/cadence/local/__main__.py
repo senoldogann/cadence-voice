@@ -106,9 +106,12 @@ def run_gemini(
     to_dot: bool,
     demo: bool = False,
     test_controls: bool = False,
+    addressee_judge: bool = False,
 ) -> None:
     """The same page, bridged to Gemini Live: talk only; with ``to_dot`` real work goes to a Dot
-    daemon, with ``demo`` to a fake 6 s lookup. A missing key is asked for on the terminal."""
+    daemon, with ``demo`` to a fake 6 s lookup. ``addressee_judge`` turns the opt-in addressee
+    judge on (so does ``CADENCE_ADDRESSEE_JUDGE=on``). A missing key is asked for on the
+    terminal."""
     from dotenv import load_dotenv
 
     from ..locales import voice_tr
@@ -126,7 +129,8 @@ def run_gemini(
     demo_on = demo and work is None
     if demo_on:
         work = demo_work(voice_tr.COPY)
-    app = VoiceAgent(voice_tr.COPY, work=work, voice=voice).app(test_controls=test_controls)
+    agent = VoiceAgent(voice_tr.COPY, work=work, voice=voice, addressee_judge=addressee_judge)
+    app = agent.app(test_controls=test_controls)
     url = f"http://127.0.0.1:{port}"
 
     async def announce(_: web.Application) -> None:
@@ -199,6 +203,12 @@ def main() -> None:
         action="store_true",
         help="with --gemini: a fake 6 s lookup tool, to hear the progress lines and the hand-back",
     )
+    parser.add_argument(
+        "--addressee-judge",
+        action="store_true",
+        help="with --gemini: ask a Google text model whom a 'Name, ...' line is for (off by "
+        "default; sends those lines and the last 4 lines as text; or CADENCE_ADDRESSEE_JUDGE=on)",
+    )
     args = parser.parse_args()
     check_port(args.port)
     if args.gemini:
@@ -209,6 +219,7 @@ def main() -> None:
             to_dot=args.brain != "front",
             demo=args.demo_work,
             test_controls=args.test_controls,
+            addressee_judge=args.addressee_judge,
         )
         return
     if args.cloud:

@@ -8,8 +8,8 @@ answers ("Hmm, tamam...", "Valla kıyamam...").
 
 Free tier (``GEMINI_API_KEY`` in ``.env``, a project without billing): no charge, but Google may
 use the conversation to improve its products. The audio of the microphone leaves this Mac, and
-with the addressee judge (``addressee.py``) some lines and the last few lines of the
-conversation go as text to a Gemini text model too.
+with the addressee judge turned on (``addressee.py``, opt-in) some lines and the last few
+lines of the conversation go as text to a Gemini text model too.
 
 Real work (calendar, mail, files, the web) is not done here: the model calls the host's tool
 (``LiveCopy.tool_name``, ``ask_dot`` for Dot) as a non-blocking function, keeps talking, and the

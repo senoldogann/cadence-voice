@@ -124,20 +124,27 @@ def test_every_shipped_copy_has_a_judge_prompt() -> None:
         assert "unsure" in copy.addressee_prompt
 
 
-def test_the_judge_is_made_only_with_a_prompt_a_key_and_the_flag_on(
+def test_the_judge_is_made_only_with_a_prompt_and_a_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    monkeypatch.delenv("CADENCE_ADDRESSEE_JUDGE", raising=False)
     no_prompt = replace(voice_en.COPY, addressee_prompt="")
     assert addressee.make_judge(PROMPT_COPY) is None  # no key
     assert addressee.make_judge(no_prompt, "key") is None  # the copy has no prompt
     assert isinstance(addressee.make_judge(PROMPT_COPY, "key"), GeminiAddresseeJudge)
     monkeypatch.setenv("GEMINI_API_KEY", "key")
     assert addressee.make_judge(PROMPT_COPY) is not None
-    for flag in ("off", "0", "no", "False"):
+
+
+def test_the_judge_flag_is_off_unless_turned_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CADENCE_ADDRESSEE_JUDGE", raising=False)
+    assert not addressee.enabled()  # opt-in: unset is off
+    for flag in ("off", "0", "no", "False", "", "maybe"):
         monkeypatch.setenv("CADENCE_ADDRESSEE_JUDGE", flag)
-        assert addressee.make_judge(PROMPT_COPY) is None
+        assert not addressee.enabled(), flag
+    for flag in ("on", "1", "yes", "True", " ON "):
+        monkeypatch.setenv("CADENCE_ADDRESSEE_JUDGE", flag)
+        assert addressee.enabled(), flag
 
 
 # --- the judge over HTTP (a local fake of Google's endpoint) ------------------------------
@@ -703,19 +710,35 @@ async def test_the_bench_bare_arm_answers_a_name_call(monkeypatch: pytest.Monkey
     assert page.audio > 0
 
 
-async def test_the_voice_agent_makes_one_judge_and_closes_it(
+async def test_the_voice_agent_has_no_judge_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cadence.voice import VoiceAgent
+
+    monkeypatch.delenv("CADENCE_ADDRESSEE_JUDGE", raising=False)
+    page = Page()
+    default = VoiceAgent(voice_en.COPY, api_key="test-key", smart_turn=False)
+    assert default.addressee_judge is False
+    assert default.conversation(page.send_bytes, page.send_text)._addressee is None
+    await default.aclose()
+    monkeypatch.setenv("CADENCE_ADDRESSEE_JUDGE", "off")
+    off = VoiceAgent(voice_en.COPY, api_key="test-key", smart_turn=False, addressee_judge=False)
+    assert off.conversation(page.send_bytes, page.send_text)._addressee is None
+    await off.aclose()
+
+
+async def test_the_voice_agent_makes_one_judge_when_turned_on_and_closes_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from cadence.voice import VoiceAgent
 
     monkeypatch.delenv("CADENCE_ADDRESSEE_JUDGE", raising=False)
-    agent = VoiceAgent(voice_en.COPY, api_key="test-key", smart_turn=False)
+    agent = VoiceAgent(voice_en.COPY, api_key="test-key", smart_turn=False, addressee_judge=True)
     page = Page()
     first = agent.conversation(page.send_bytes, page.send_text)
     second = agent.conversation(page.send_bytes, page.send_text)
-    assert first._addressee is not None
+    assert isinstance(first._addressee, GeminiAddresseeJudge)
     assert first._addressee is second._addressee
     await agent.aclose()
-    off = VoiceAgent(voice_en.COPY, api_key="test-key", smart_turn=False, addressee_judge=False)
-    assert off.conversation(page.send_bytes, page.send_text)._addressee is None
-    await off.aclose()
+    monkeypatch.setenv("CADENCE_ADDRESSEE_JUDGE", "on")  # the environment turns it on too
+    by_env = VoiceAgent(voice_en.COPY, api_key="test-key", smart_turn=False)
+    assert by_env.conversation(page.send_bytes, page.send_text)._addressee is not None
+    await by_env.aclose()

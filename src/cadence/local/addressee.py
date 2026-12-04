@@ -12,6 +12,10 @@ sound-alike of it), and :class:`GeminiAddresseeJudge` makes one ``generateConten
 last few lines of the conversation. A verdict that is late, failed or rate-limited is no verdict:
 the bridge never drops an answer without one (``gemini_live.GeminiLiveConversation``).
 
+Opt-in (``VoiceAgent(addressee_judge=True)`` or ``CADENCE_ADDRESSEE_JUDGE=on``): measured on
+the free tier it was right on every verdict but almost always too late to drop the answer, and
+the model with the persona alone answered no side talk on the bench (docs/EVALUATION.md).
+
 Free tier: the same ``GEMINI_API_KEY`` as the voice; each prefiltered line costs one request.
 """
 
@@ -217,16 +221,19 @@ def _ms(began: float) -> float:
 
 
 def enabled() -> bool:
-    """``CADENCE_ADDRESSEE_JUDGE=off`` (or 0, no, false) turns the judge off."""
-    flag = os.environ.get("CADENCE_ADDRESSEE_JUDGE", "on").strip().lower()
-    return flag not in ("off", "0", "no", "false")
+    """The judge is opt-in: ``CADENCE_ADDRESSEE_JUDGE=on`` (or 1, yes, true) turns it on; unset
+    or anything else leaves it off. Measured on the free tier it was right on every verdict but
+    almost always too late to drop the answer, while it sends lines of the conversation as text
+    to a second Google model (docs/EVALUATION.md)."""
+    flag = os.environ.get("CADENCE_ADDRESSEE_JUDGE", "off").strip().lower()
+    return flag in ("on", "1", "yes", "true")
 
 
 def make_judge(copy: LiveCopy, api_key: str | None = None) -> GeminiAddresseeJudge | None:
     """The judge for a copy with an ``addressee_prompt``, or None: no prompt (the locale has
-    none), no key, or the flag is off."""
+    none) or no key. Whether to make one at all (opt-in) is the caller's decision."""
     key = api_key or os.environ.get("GEMINI_API_KEY", "")
-    if not copy.addressee_prompt or not key or not enabled():
+    if not copy.addressee_prompt or not key:
         return None
     return GeminiAddresseeJudge(copy, key)
 

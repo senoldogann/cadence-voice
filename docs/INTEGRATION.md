@@ -9,7 +9,7 @@ uv add --editable ../cadence-voice --extra voice               # a uv project ne
 pip install -e "../cadence-voice[voice]"                      # or with pip
 ```
 
-The `voice` extra is 16 packages, 117 MB installed (aiohttp, numpy, onnxruntime, python-dotenv). No LiveKit, torch or transformers. It needs `GEMINI_API_KEY` (a free-tier key works; on the free tier Google may use the audio to improve its products). The microphone audio goes to Google; with the addressee judge on (the default with a key), so do, as text to `gemini-3.5-flash-lite` on the same key, each line that opens with one word and a comma ("Emir, ...") and the last 4 lines of the conversation, your assistant's replies included (they can hold what your `work` returned: mail, calendar entries). `CADENCE_ADDRESSEE_JUDGE=off` or `VoiceAgent(..., addressee_judge=False)` turns the judge off.
+The `voice` extra is 16 packages, 117 MB installed (aiohttp, numpy, onnxruntime, python-dotenv). No LiveKit, torch or transformers. It needs `GEMINI_API_KEY` (a free-tier key works; on the free tier Google may use the audio to improve its products). The microphone audio goes to Google; by default nothing else does. The addressee judge is opt-in (off by default; it was right but almost always too late to drop an answer, see [EVALUATION.md](EVALUATION.md)): only with `VoiceAgent(..., addressee_judge=True)` or `CADENCE_ADDRESSEE_JUDGE=on` do each line that opens with one word and a comma ("Emir, ...") and the last 4 lines of the conversation, your assistant's replies included (they can hold what your `work` returned: mail, calendar entries), also go as text to `gemini-3.5-flash-lite` on the same key.
 
 Silero VAD ships in the package. Smart Turn (8.7 MB) is downloaded once into `~/.cache/cadence/` and checked against its pinned sha256; offline on the first run, Google's own end-of-turn detection is used instead. `CADENCE_SMART_TURN=/path/model.onnx` points to a copy of your own.
 
@@ -111,6 +111,7 @@ VoiceAgent(copy, work=work, voices=("Kore", "Charon"), voice="Kore")
 | `api_key` | `GEMINI_API_KEY` | the Gemini key |
 | `allowed_origins` | `()` | exact origins of other sites that may connect and load the client |
 | `authorize` | `None` | your own check of each session request |
+| `addressee_judge` | `False` | opt-in: a Google text model judges whom a "Name, ..." line is for and drops the answer to side talk; sends those lines and the last 4 lines as text (`CADENCE_ADDRESSEE_JUDGE=on` turns it on too) |
 
 For a transport of your own (not aiohttp), `await agent.load()` once (Smart Turn), then `agent.conversation(send_bytes, send_text, voice)` returns one session: feed it the page's frames with `feed_mic` and its control messages with `handle_control` from `cadence.local.server`.
 
