@@ -120,12 +120,16 @@ DROP_MAX_S = 6.0
 # audio (about 1 s after the hand-over). An answer still out then holds that first audio at most
 # JUDGE_HOLD_MS; later than that, the line is answered as if there were no judge. Only a verdict
 # on the whole line drops an answer: a line that grew after it was asked is asked again once the
-# user is done (at the hand-over and on each transcript piece after it, or, with Google's
-# turn-taking, which shows no hand-over, on each new piece), JUDGE_ASKS_MAX requests a line at
-# most; and a line that names the assistant anywhere is never dropped.
+# user is done (at the hand-over and on each transcript piece after it), JUDGE_ASKS_MAX requests
+# a line at most; and a line that names the assistant anywhere is never dropped. With Google's
+# turn-taking, which shows no hand-over and sends the transcript in pieces a few ms apart, the
+# line is asked about (whatever its length, "Emir, gel bak" too) once no new piece came for
+# JUDGE_SETTLE_MS, or at the answer's first audio if it grew since: one request per pause, not
+# one per piece, so the free tier's per-minute limit is not spent in a burst.
 JUDGE_AFTER_WORDS = 3
 JUDGE_HOLD_MS = 150
 JUDGE_ASKS_MAX = 3
+JUDGE_SETTLE_MS = 200
 
 
 def persona_text(copy: LiveCopy, with_work: bool) -> str:
@@ -227,6 +231,8 @@ class GeminiLiveConversation:
         self._judgement: asyncio.Task[Verdict] | None = None  # for the current line
         self._judged_line = ""  # the line, as it stood, that the judgement is about
         self._judge_asks = 0  # requests made for the current line
+        # Google's turn-taking: the request waiting for the line to stand still (JUDGE_SETTLE_MS)
+        self._settle: asyncio.TimerHandle | None = None
         self._history: deque[tuple[str, str]] = deque(maxlen=addressee.CONTEXT_LINES)
         self._judging: set[asyncio.Task[Verdict]] = set()  # verdicts out, for aclose
         self._gate = speech_gate  # made on the first microphone frame (loads Silero)
@@ -548,6 +554,24 @@ class GeminiLiveConversation:
 
     def _forget_judgement(self) -> None:
         self._judgement, self._judged_line, self._judge_asks = None, "", 0
+        self._cancel_settle()
+
+    def _cancel_settle(self) -> None:
+        if self._settle is not None:
+            self._settle.cancel()
+            self._settle = None
+
+    def _settled(self) -> None:
+        """Google's turn-taking: no new transcript piece for JUDGE_SETTLE_MS."""
+        self._settle = None
+        self._maybe_judge(handed_over=True)
+
+    def _judge_unsettled_line(self) -> None:
+        """Google's turn-taking, at the answer's first audio: a line that grew since the last
+        request and has not stood still yet is asked about now, as it stands."""
+        if self._settle is not None:
+            self._cancel_settle()
+            self._maybe_judge(handed_over=True)
 
     def _maybe_judge(self, *, handed_over: bool) -> None:
         """Ask the addressee judge about the current line when it opens with one word and a
@@ -555,7 +579,8 @@ class GeminiLiveConversation:
         for no work on it, and Dot is not speaking (words that come in while Dot speaks are
         Google's late transcript of the line being answered). First when it has
         JUDGE_AFTER_WORDS words after that word or the turn was handed over; again when it grew
-        since (see JUDGE_ASKS_MAX)."""
+        since (see JUDGE_ASKS_MAX). With Google's turn-taking a new piece only (re)starts the
+        JUDGE_SETTLE_MS wait, and the line standing still counts as handed over."""
         if self._addressee is None or self._line_called_tool or self._speaking:
             return
         line = "".join(self._heard).strip()
@@ -565,11 +590,19 @@ class GeminiLiveConversation:
         if addressee.opener(line, listening.names, listening.locale) is None:
             return
         if addressee.names_assistant(line, listening.names, listening.locale):
+            self._cancel_settle()
+            return
+        if self._judge_asks >= JUDGE_ASKS_MAX:
+            return
+        if not self._own_turns and not handed_over:
+            self._cancel_settle()  # the line is still growing: wait for it to stand still
+            loop = asyncio.get_running_loop()
+            self._settle = loop.call_later(JUDGE_SETTLE_MS / 1000, self._settled)
             return
         if self._judgement is None:
             if not handed_over and addressee.words_after_opener(line) < JUDGE_AFTER_WORDS:
                 return
-        elif self._judge_asks >= JUDGE_ASKS_MAX or (self._own_turns and not handed_over):
+        elif not handed_over:
             return  # the user is still talking: asked again at the hand-over
         if self._judgement is not None:
             self._judgement.cancel()  # its verdict is on less of the line
@@ -729,6 +762,12 @@ class GeminiLiveConversation:
             # Google dropped it itself: the usual rules from here
             self._drop_answer = self._drop_lifts_on_call = False
             self._stale_seen = False
+            if self._speaking:
+                # the heard line holds only words that came in while Dot spoke (_begin_speech
+                # closed the one before): Google's late transcript of the answered line. Closed
+                # here, they never join the line the user cuts in with, nor mute its answer; a
+                # turnComplete after this hits the muted return below, before the usual close
+                await self._close_heard_line()
             await self._end_speech()
             return  # whatever audio rode along belongs to the answer that was cut
         heard = content.get("inputTranscription", {}).get("text")
@@ -769,6 +808,8 @@ class GeminiLiveConversation:
                     self._drop(lifts_on_call=True)
                     await self._close_heard_line()
                     return
+                if not self._speaking:
+                    self._judge_unsettled_line()  # Google's hand-over: the line as it stands
                 if not self._speaking and await self._judged_for_someone_else():
                     log.info("the judge found the line for someone else; the answer is dropped")
                     self._drop(lifts_on_call=True)
@@ -929,6 +970,7 @@ class GeminiLiveConversation:
 
     async def aclose(self) -> None:
         self._closed = True
+        self._cancel_settle()
         tasks: list[asyncio.Task[Any]] = [
             *self._tasks,
             *self._judging,

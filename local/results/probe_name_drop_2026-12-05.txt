@@ -1,0 +1,239 @@
+local/probe_name_drop.py --rounds 1 --timeline, 2026-12-05 00:53-01:01 EET, gemini-4-live + judge gemini-3.5-flash-lite, Apple M4 (load 5-7)
+Re-run after 84ad625 (whole-line re-asks) and the Google-turn debounce; the probe uses Smart Turn, so the debounce is not on its path.
+Persona replaced by 'answer every line'; each line in a fresh GeminiLiveConversation (speech gate, Smart Turn,
+Google's input transcription), 1 s of quiet first; judge on/off = addressee_judge given or None.
+
+     2.46 s  a pause judged P(complete) 0.09 at quiet 160 ms
+     3.83 s  a pause judged P(complete) 0.92 at quiet 160 ms
+     3.92 s  a pause judged P(complete) 0.94 at quiet 256 ms
+     3.96 s  turn over (smart, P(complete) 0.94, quiet 320 ms)
+     4.78 s  first audio 818 ms after the turn was handed over (first message 215 ms; the user's words in hand: yes)
+r0 tr judge=off want=quiet answered=True  judge=[] «Zeynep, gel yemek hazır.» transcript={"type":"caption","who":"user","text":"Zeynep, gel yemek hazır.","final":true}
+     2.21 s  a pause judged P(complete) 0.09 at quiet 160 ms
+     3.59 s  a pause judged P(complete) 0.92 at quiet 160 ms
+     3.68 s  a pause judged P(complete) 0.94 at quiet 256 ms
+     3.72 s  turn over (smart, P(complete) 0.94, quiet 320 ms)
+     3.78 s  addressee judge asked (at the hand-over, 1)
+     4.47 s  the addressee judge was late (first audio held 152 ms); it is heard
+     4.47 s  first audio 759 ms after the turn was handed over (first message 64 ms; the user's words in hand: yes)
+     5.95 s  addressee judge: other in 2170 ms (ok)
+r0 tr judge=on  want=quiet answered=True  judge=[other 2170 ms] «Zeynep, gel yemek hazır.» transcript={"type":"caption","who":"user","text":"Zeynep, gel yemek hazır.","final":true}
+     2.19 s  a pause judged P(complete) 0.69 at quiet 160 ms
+     4.01 s  a pause judged P(complete) 0.97 at quiet 160 ms
+     4.04 s  turn over (smart, P(complete) 0.97, quiet 224 ms)
+     4.91 s  first audio 876 ms after the turn was handed over (first message 215 ms; the user's words in hand: yes)
+r0 tr judge=off want=quiet answered=True  judge=[] «Mehmet, telefonu bana verir misin?» transcript="caption","who":"user","text":"Mehmet, telefonu bana verir misin?","final":true}
+     2.20 s  a pause judged P(complete) 0.69 at quiet 160 ms
+     4.02 s  a pause judged P(complete) 0.97 at quiet 160 ms
+     4.05 s  turn over (smart, P(complete) 0.97, quiet 224 ms)
+     4.43 s  addressee judge asked (at the hand-over, 1)
+     5.10 s  the addressee judge was late (first audio held 152 ms); it is heard
+     5.10 s  first audio 1055 ms after the turn was handed over (first message 382 ms; the user's words in hand: yes)
+     7.43 s  addressee judge: no verdict in 3001 ms (timeout)
+r0 tr judge=on  want=quiet answered=True  judge=[timeout 3001 ms] «Mehmet, telefonu bana verir misin?» transcript="caption","who":"user","text":"Mehmet, telefonu bana verir misin?","final":true}
+     2.14 s  a pause judged P(complete) 0.88 at quiet 160 ms
+     2.96 s  a pause judged P(complete) 0.02 at quiet 160 ms
+     5.04 s  a pause judged P(complete) 0.95 at quiet 160 ms
+     5.07 s  turn over (smart, P(complete) 0.95, quiet 224 ms)
+     6.83 s  first audio 1761 ms after the turn was handed over (first message 277 ms; the user's words in hand: yes)
+r0 tr judge=off want=quiet answered=True  judge=[] «Emir, gel bak, sen de makarna ister misin?» transcript=","who":"user","text":"Emir, gel bak. Sen de makarna ister misin?","final":true}
+     2.10 s  a pause judged P(complete) 0.88 at quiet 160 ms
+     2.92 s  a pause judged P(complete) 0.02 at quiet 160 ms
+     5.00 s  a pause judged P(complete) 0.95 at quiet 160 ms
+     5.03 s  turn over (smart, P(complete) 0.95, quiet 224 ms)
+     5.53 s  addressee judge asked (at the hand-over, 1)
+     6.13 s  the addressee judge was late (first audio held 150 ms); it is heard
+     6.13 s  first audio 1103 ms after the turn was handed over (first message 504 ms; the user's words in hand: yes)
+     6.43 s  addressee judge: other in 894 ms (ok)
+r0 tr judge=on  want=quiet answered=True  judge=[other 894 ms] «Emir, gel bak, sen de makarna ister misin?» transcript=","who":"user","text":"Emir, gel bak. Sen de makarna ister misin?","final":true}
+     2.18 s  a pause judged P(complete) 0.13 at quiet 160 ms
+     2.25 s  a pause judged P(complete) 0.23 at quiet 256 ms
+     3.84 s  a pause judged P(complete) 0.95 at quiet 160 ms
+     3.93 s  a pause judged P(complete) 0.97 at quiet 256 ms
+     3.97 s  turn over (smart, P(complete) 0.97, quiet 320 ms)
+     5.03 s  first audio 1067 ms after the turn was handed over (first message 356 ms; the user's words in hand: yes)
+r0 tr judge=off want=quiet answered=True  judge=[] «Deniz, kapıyı kapatır mısın?» transcript=type":"caption","who":"user","text":"Deniz, kapıyı kapatır mısın?","final":true}
+     2.05 s  a pause judged P(complete) 0.13 at quiet 160 ms
+     2.12 s  a pause judged P(complete) 0.23 at quiet 256 ms
+     3.71 s  a pause judged P(complete) 0.95 at quiet 160 ms
+     3.80 s  a pause judged P(complete) 0.97 at quiet 256 ms
+     3.83 s  turn over (smart, P(complete) 0.97, quiet 320 ms)
+     4.18 s  addressee judge asked (at the hand-over, 1)
+     4.89 s  the addressee judge was late (first audio held 152 ms); it is heard
+     4.89 s  first audio 1060 ms after the turn was handed over (first message 347 ms; the user's words in hand: yes)
+     7.04 s  addressee judge: other in 2861 ms (ok)
+r0 tr judge=on  want=quiet answered=True  judge=[other 2861 ms] «Deniz, kapıyı kapatır mısın?» transcript=type":"caption","who":"user","text":"Deniz, kapıyı kapatır mısın?","final":true}
+     4.86 s  a pause judged P(complete) 0.99 at quiet 160 ms
+     4.89 s  turn over (smart, P(complete) 0.99, quiet 224 ms)
+     5.73 s  first audio 838 ms after the turn was handed over (first message 112 ms; the user's words in hand: yes)
+r0 tr judge=off want=quiet answered=True  judge=[] «Umut, ayakkabılarını giy, geç kalıyoruz.» transcript=on","who":"user","text":"Umut, ayakkabılarını giy, geç kalıyoruz.","final":true}
+     4.85 s  a pause judged P(complete) 0.99 at quiet 160 ms
+     4.87 s  turn over (smart, P(complete) 0.99, quiet 224 ms)
+     5.02 s  addressee judge asked (at the hand-over, 1)
+     5.70 s  the addressee judge was late (first audio held 152 ms); it is heard
+     5.70 s  first audio 830 ms after the turn was handed over (first message 148 ms; the user's words in hand: yes)
+     6.15 s  addressee judge: other in 1125 ms (ok)
+r0 tr judge=on  want=quiet answered=True  judge=[other 1125 ms] «Umut, ayakkabılarını giy, geç kalıyoruz.» transcript=on","who":"user","text":"Umut, ayakkabılarını giy, geç kalıyoruz.","final":true}
+     2.02 s  a pause judged P(complete) 0.52 at quiet 160 ms
+     4.41 s  a pause judged P(complete) 0.96 at quiet 160 ms
+     4.43 s  turn over (smart, P(complete) 0.96, quiet 224 ms)
+     7.52 s  first audio 3087 ms after the turn was handed over (first message 210 ms; the user's words in hand: yes)
+r0 tr judge=off want=speak answered=True  judge=[] «Dot, bana kısa bir fıkra anlatır mısın?» transcript="caption","who":"user","text":"Bana kısa bir fıkra anlatır mısın?","final":true}
+     1.97 s  a pause judged P(complete) 0.52 at quiet 160 ms
+     4.35 s  a pause judged P(complete) 0.96 at quiet 160 ms
+     4.38 s  turn over (smart, P(complete) 0.96, quiet 224 ms)
+     5.20 s  first audio 818 ms after the turn was handed over (first message 288 ms; the user's words in hand: yes)
+r0 tr judge=on  want=speak answered=True  judge=[] «Dot, bana kısa bir fıkra anlatır mısın?» transcript="caption","who":"user","text":"Bana kısa bir fıkra anlatır mısın?","final":true}
+     2.24 s  a pause judged P(complete) 0.54 at quiet 160 ms
+     3.92 s  a pause judged P(complete) 0.98 at quiet 160 ms
+     3.96 s  turn over (smart, P(complete) 0.98, quiet 224 ms)
+     4.73 s  first audio 764 ms after the turn was handed over (first message 225 ms; the user's words in hand: yes)
+r0 tr judge=off want=speak answered=True  judge=[] «Anladım, peki bunu nasıl yaparım?» transcript=:"caption","who":"user","text":"Anladım. Peki bunu nasıl yaparım?","final":true}
+     2.23 s  a pause judged P(complete) 0.54 at quiet 160 ms
+     3.91 s  a pause judged P(complete) 0.98 at quiet 160 ms
+     3.94 s  turn over (smart, P(complete) 0.98, quiet 224 ms)
+     5.01 s  first audio 1062 ms after the turn was handed over (first message 419 ms; the user's words in hand: yes)
+r0 tr judge=on  want=speak answered=True  judge=[] «Anladım, peki bunu nasıl yaparım?» transcript=:"caption","who":"user","text":"Anladım. Peki bunu nasıl yaparım?","final":true}
+     2.20 s  a pause judged P(complete) 0.09 at quiet 160 ms
+     4.64 s  a pause judged P(complete) 0.99 at quiet 160 ms
+     4.66 s  turn over (smart, P(complete) 0.99, quiet 224 ms)
+     5.37 s  first audio 711 ms after the turn was handed over (first message 92 ms; the user's words in hand: yes)
+r0 tr judge=off want=speak answered=True  judge=[] «Unutma, yarın saat üçte toplantım var.» transcript=tion","who":"user","text":"Unutma, yarın saat 3'te toplantım var.","final":true}
+     2.45 s  a pause judged P(complete) 0.09 at quiet 160 ms
+     4.89 s  a pause judged P(complete) 0.99 at quiet 160 ms
+     4.92 s  turn over (smart, P(complete) 0.99, quiet 224 ms)
+     5.11 s  addressee judge asked (at the hand-over, 1)
+     5.79 s  the addressee judge was late (first audio held 152 ms); it is heard
+     5.79 s  first audio 867 ms after the turn was handed over (first message 188 ms; the user's words in hand: yes)
+     6.22 s  addressee judge: no verdict in 1111 ms (http_503)
+r0 tr judge=on  want=speak answered=True  judge=[http_503 1111 ms] «Unutma, yarın saat üçte toplantım var.» transcript=tion","who":"user","text":"Unutma, yarın saat 3'te toplantım var.","final":true}
+     2.49 s  a pause judged P(complete) 0.06 at quiet 160 ms
+     3.79 s  a pause judged P(complete) 0.97 at quiet 160 ms
+     3.84 s  turn over (smart, P(complete) 0.97, quiet 224 ms)
+     4.72 s  first audio 879 ms after the turn was handed over (first message 425 ms; the user's words in hand: yes)
+r0 tr judge=off want=speak answered=True  judge=[] «İstanbul, yarın kaç derece?» transcript={"type":"caption","who":"user","text":"İstanbul yarın kaç derece?","final":true}
+     2.39 s  a pause judged P(complete) 0.06 at quiet 160 ms
+     3.69 s  a pause judged P(complete) 0.97 at quiet 160 ms
+     3.73 s  turn over (smart, P(complete) 0.97, quiet 224 ms)
+     4.47 s  first audio 736 ms after the turn was handed over (first message 112 ms; the user's words in hand: yes)
+r0 tr judge=on  want=speak answered=True  judge=[] «İstanbul, yarın kaç derece?» transcript={"type":"caption","who":"user","text":"İstanbul yarın kaç derece?","final":true}
+     2.34 s  a pause judged P(complete) 0.82 at quiet 160 ms
+     4.03 s  a pause judged P(complete) 0.97 at quiet 160 ms
+     4.04 s  turn over (smart, P(complete) 0.97, quiet 224 ms)
+     4.80 s  first audio 766 ms after the turn was handed over (first message 203 ms; the user's words in hand: yes)
+r0 tr judge=off want=speak answered=True  judge=[] «Haklısın, bana bir şarkı öner.» transcript=pe":"caption","who":"user","text":"Haklısın, bana bir şarkı öner.","final":true}
+     2.36 s  a pause judged P(complete) 0.82 at quiet 160 ms
+     4.03 s  a pause judged P(complete) 0.97 at quiet 160 ms
+     4.04 s  turn over (smart, P(complete) 0.97, quiet 224 ms)
+     4.16 s  addressee judge asked (at the hand-over, 1)
+     4.84 s  the addressee judge was late (first audio held 152 ms); it is heard
+     4.84 s  first audio 798 ms after the turn was handed over (first message 118 ms; the user's words in hand: yes)
+     4.96 s  addressee judge: assistant in 807 ms (ok)
+r0 tr judge=on  want=speak answered=True  judge=[assistant 807 ms] «Haklısın, bana bir şarkı öner.» transcript=pe":"caption","who":"user","text":"Haklısın, bana bir şarkı öner.","final":true}
+== tr judge off: name calls answered 5/5, lines for the assistant unanswered 0/5
+== tr judge on: name calls answered 5/5, lines for the assistant unanswered 0/5
+   judge calls 7, verdicts 5, latency p50 1125 ms, p95 2861 ms
+     1.97 s  a pause judged P(complete) 0.72 at quiet 160 ms
+     2.72 s  a pause judged P(complete) 0.93 at quiet 160 ms
+     4.50 s  a pause judged P(complete) 0.05 at quiet 160 ms
+     4.57 s  a pause judged P(complete) 0.74 at quiet 256 ms
+     4.63 s  turn over (smart, P(complete) 0.74, quiet 320 ms)
+     5.37 s  first audio 749 ms after the turn was handed over (first message 217 ms; the user's words in hand: yes)
+r0 en judge=off want=quiet answered=True  judge=[] «Emma, come here, do you want some pasta too?» transcript="who":"user","text":"Emma, come here. Do you want some pasta too?","final":true}
+     2.01 s  a pause judged P(complete) 0.72 at quiet 160 ms
+     2.76 s  a pause judged P(complete) 0.93 at quiet 160 ms
+     4.56 s  a pause judged P(complete) 0.05 at quiet 160 ms
+     4.62 s  a pause judged P(complete) 0.74 at quiet 256 ms
+     4.67 s  turn over (smart, P(complete) 0.74, quiet 320 ms)
+     4.88 s  addressee judge asked (at the hand-over, 1)
+     5.49 s  the addressee judge was late (first audio held 151 ms); it is heard
+     5.49 s  first audio 827 ms after the turn was handed over (first message 211 ms; the user's words in hand: yes)
+     7.88 s  addressee judge: no verdict in 3003 ms (timeout)
+r0 en judge=on  want=quiet answered=True  judge=[timeout 3003 ms] «Emma, come here, do you want some pasta too?» transcript="who":"user","text":"Emma, come here. Do you want some pasta too?","final":true}
+     2.33 s  a pause judged P(complete) 0.64 at quiet 160 ms
+     3.55 s  a pause judged P(complete) 0.88 at quiet 160 ms
+     4.75 s  a pause judged P(complete) 0.98 at quiet 160 ms
+     4.78 s  turn over (smart, P(complete) 0.98, quiet 224 ms)
+     5.48 s  first audio 704 ms after the turn was handed over (first message 211 ms; the user's words in hand: yes)
+r0 en judge=off want=quiet answered=True  judge=[] «Sam, put your shoes on, we're late for school.» transcript=ho":"user","text":"Sam, put your shoes on. We're late for school.","final":true}
+     2.12 s  a pause judged P(complete) 0.64 at quiet 160 ms
+     3.36 s  a pause judged P(complete) 0.88 at quiet 160 ms
+     4.55 s  a pause judged P(complete) 0.98 at quiet 160 ms
+     4.57 s  turn over (smart, P(complete) 0.98, quiet 224 ms)
+     5.12 s  addressee judge asked (at the hand-over, 1)
+     5.88 s  the addressee judge was late (first audio held 151 ms); it is heard
+     5.88 s  first audio 1313 ms after the turn was handed over (first message 546 ms; the user's words in hand: yes)
+     5.97 s  addressee judge: other in 853 ms (ok)
+r0 en judge=on  want=quiet answered=True  judge=[other 853 ms] «Sam, put your shoes on, we're late for school.» transcript=ho":"user","text":"Sam, put your shoes on. We're late for school.","final":true}
+     1.92 s  a pause judged P(complete) 0.43 at quiet 160 ms
+     3.44 s  a pause judged P(complete) 0.75 at quiet 160 ms
+     3.53 s  a pause judged P(complete) 0.57 at quiet 256 ms
+     3.56 s  turn over (smart, P(complete) 0.57, quiet 320 ms)
+r0 en judge=off want=quiet answered=False judge=[] «Will, can you pass me the salt?» transcript=e":"caption","who":"user","text":"Will can you pass me the salt?","final":false}
+     2.23 s  a pause judged P(complete) 0.43 at quiet 160 ms
+     3.75 s  a pause judged P(complete) 0.75 at quiet 160 ms
+     3.83 s  a pause judged P(complete) 0.57 at quiet 256 ms
+     3.87 s  turn over (smart, P(complete) 0.57, quiet 320 ms)
+r0 en judge=on  want=quiet answered=False judge=[] «Will, can you pass me the salt?» transcript=e":"caption","who":"user","text":"Will can you pass me the salt?","final":false}
+     2.23 s  a pause judged P(complete) 0.05 at quiet 160 ms
+     3.93 s  a pause judged P(complete) 0.11 at quiet 160 ms
+     3.98 s  a pause judged P(complete) 0.81 at quiet 256 ms
+     4.03 s  turn over (smart, P(complete) 0.81, quiet 320 ms)
+     5.20 s  first audio 1164 ms after the turn was handed over (first message 623 ms; the user's words in hand: yes)
+r0 en judge=off want=speak answered=True  judge=[] «Okay, can you tell me a short joke?» transcript=caption","who":"user","text":"Okay, can you tell me a short joke?","final":true}
+     2.23 s  a pause judged P(complete) 0.05 at quiet 160 ms
+     3.91 s  a pause judged P(complete) 0.11 at quiet 160 ms
+     3.98 s  a pause judged P(complete) 0.81 at quiet 256 ms
+     4.03 s  turn over (smart, P(complete) 0.81, quiet 320 ms)
+     4.53 s  addressee judge asked (at the hand-over, 1)
+     5.26 s  the addressee judge was late (first audio held 152 ms); it is heard
+     5.26 s  first audio 1234 ms after the turn was handed over (first message 506 ms; the user's words in hand: yes)
+     7.53 s  addressee judge: no verdict in 3001 ms (timeout)
+r0 en judge=on  want=speak answered=True  judge=[timeout 3001 ms] «Okay, can you tell me a short joke?» transcript=caption","who":"user","text":"Okay, can you tell me a short joke?","final":true}
+     2.24 s  a pause judged P(complete) 0.90 at quiet 160 ms
+     4.05 s  a pause judged P(complete) 0.92 at quiet 160 ms
+     4.14 s  a pause judged P(complete) 0.83 at quiet 256 ms
+     4.17 s  turn over (smart, P(complete) 0.83, quiet 320 ms)
+     4.88 s  first audio 703 ms after the turn was handed over (first message 211 ms; the user's words in hand: yes)
+r0 en judge=off want=speak answered=True  judge=[] «Remember, I have a meeting at three tomorrow.» transcript="who":"user","text":"Remember, I have a meeting at 3:00 tomorrow.","final":true}
+     2.36 s  a pause judged P(complete) 0.90 at quiet 160 ms
+     4.17 s  a pause judged P(complete) 0.92 at quiet 160 ms
+     4.26 s  a pause judged P(complete) 0.83 at quiet 256 ms
+     4.30 s  turn over (smart, P(complete) 0.83, quiet 320 ms)
+     4.60 s  addressee judge asked (at the hand-over, 1)
+     5.23 s  addressee judge: assistant in 625 ms (ok)
+     5.23 s  first audio held 2 ms for the addressee judge
+     5.23 s  first audio 931 ms after the turn was handed over (first message 305 ms; the user's words in hand: yes)
+r0 en judge=on  want=speak answered=True  judge=[assistant 625 ms] «Remember, I have a meeting at three tomorrow.» transcript="who":"user","text":"Remember, I have a meeting at 3:00 tomorrow.","final":true}
+     2.53 s  a pause judged P(complete) 0.95 at quiet 160 ms
+     3.91 s  a pause judged P(complete) 0.84 at quiet 160 ms
+     3.98 s  a pause judged P(complete) 0.95 at quiet 256 ms
+     4.03 s  turn over (smart, P(complete) 0.95, quiet 320 ms)
+     4.93 s  first audio 892 ms after the turn was handed over (first message 350 ms; the user's words in hand: yes)
+r0 en judge=off want=speak answered=True  judge=[] «Exactly, and what about tomorrow?» transcript=:"caption","who":"user","text":"Exactly, and what about tomorrow?","final":true}
+     2.37 s  a pause judged P(complete) 0.95 at quiet 160 ms
+     3.74 s  a pause judged P(complete) 0.84 at quiet 160 ms
+     3.81 s  a pause judged P(complete) 0.95 at quiet 256 ms
+     3.86 s  turn over (smart, P(complete) 0.95, quiet 320 ms)
+     4.07 s  addressee judge asked (at the hand-over, 1)
+     4.71 s  addressee judge: assistant in 647 ms (ok)
+     4.94 s  first audio 1080 ms after the turn was handed over (first message 208 ms; the user's words in hand: yes)
+r0 en judge=on  want=speak answered=True  judge=[assistant 647 ms] «Exactly, and what about tomorrow?» transcript=:"caption","who":"user","text":"Exactly, and what about tomorrow?","final":true}
+     1.98 s  a pause judged P(complete) 0.90 at quiet 160 ms
+     3.38 s  a pause judged P(complete) 0.58 at quiet 160 ms
+     3.48 s  a pause judged P(complete) 0.72 at quiet 256 ms
+     3.49 s  turn over (smart, P(complete) 0.72, quiet 320 ms)
+     4.65 s  first audio 1158 ms after the turn was handed over (first message 485 ms; the user's words in hand: yes)
+r0 en judge=off want=speak answered=True  judge=[] «True, but how long does it take?» transcript=":"caption","who":"user","text":"True, but how long does it take?","final":true}
+     3.22 s  a pause judged P(complete) 0.90 at quiet 160 ms
+     4.61 s  a pause judged P(complete) 0.58 at quiet 160 ms
+     4.71 s  a pause judged P(complete) 0.72 at quiet 256 ms
+     4.71 s  turn over (smart, P(complete) 0.72, quiet 320 ms)
+     4.96 s  addressee judge asked (at the hand-over, 1)
+     5.52 s  addressee judge: assistant in 552 ms (ok)
+     5.83 s  first audio 1114 ms after the turn was handed over (first message 250 ms; the user's words in hand: yes)
+r0 en judge=on  want=speak answered=True  judge=[assistant 552 ms] «True, but how long does it take?» transcript=":"caption","who":"user","text":"True, but how long does it take?","final":true}
+== en judge off: name calls answered 2/3, lines for the assistant unanswered 0/4
+== en judge on: name calls answered 2/3, lines for the assistant unanswered 0/4
+   judge calls 6, verdicts 4, latency p50 625 ms, p95 853 ms
+bridge: answers dropped by the judge 0, first audio held for it 1, judge late at first audio 10; requests sent 13, rate-limited 0

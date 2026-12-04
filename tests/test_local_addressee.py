@@ -371,32 +371,66 @@ async def test_a_verdict_given_before_the_first_audio_is_waited_for_briefly() ->
     await conversation.aclose()
 
 
-async def test_the_judge_waits_for_words_after_the_opener_and_asks_again_as_the_line_grows() -> (
-    None
-):
-    judge = FakeJudge("assistant")
-    conversation, _page = with_judge(judge)  # Google's turn-taking: no hand-over is seen
-    await say(conversation, " Emir,")
-    await say(conversation, " gel")
-    assert judge.asked == []  # one word after "Emir,": too little to judge
-    for piece in [" bak, sen de", " makarna", " ister", " misin?"]:
+@pytest.fixture
+def quick_settle(monkeypatch: pytest.MonkeyPatch) -> float:
+    """Google's turn-taking waits JUDGE_SETTLE_MS for the line to stand still: 20 ms here."""
+    monkeypatch.setattr(gemini_live, "JUDGE_SETTLE_MS", 20)
+    return 0.06  # a pause long enough for it
+
+
+async def test_googles_turn_taking_asks_once_the_line_stands_still() -> None:
+    # the transcript comes in pieces a few ms apart: one request after a JUDGE_SETTLE_MS pause,
+    # not one per piece (the free tier rests the judge 60 s after a 429)
+    judge = FakeJudge("other")
+    conversation, page = with_judge(judge)  # Google's turn-taking: no hand-over is seen
+    for piece in [" Emir,", " gel", " bak,", " sen", " de", " makarna", " ister", " misin?"]:
         await say(conversation, piece)
-        await asyncio.sleep(0)  # pieces come apart: each request goes out
-    assert [line for _, line in judge.asked] == [
-        "Emir, gel bak, sen de",
-        "Emir, gel bak, sen de makarna",
-        "Emir, gel bak, sen de makarna ister",
-    ]  # JUDGE_ASKS_MAX requests a line, no more
+        await asyncio.sleep(0.01)
+    assert judge.asked == []  # the line is still growing
+    await asyncio.sleep(gemini_live.JUDGE_SETTLE_MS / 1000 + 0.1)
+    assert [line for _, line in judge.asked] == [NAME_CALL]  # once, on the whole line
+    await answer(conversation)
+    assert page.audio == 0
     await conversation.aclose()
 
 
-async def test_a_verdict_on_part_of_the_line_never_drops_the_answer() -> None:
+async def test_googles_turn_taking_asks_at_the_first_audio_if_the_line_grew() -> None:
     judge = FakeJudge("other")
     conversation, page = with_judge(judge)
     for piece in [" Emir,", " gel bak, sen de", " makarna", " ister", " misin?"]:
-        await say(conversation, piece)  # the last piece comes after the last request
+        await say(conversation, piece)
     await asyncio.sleep(0)
+    assert judge.asked == []
+    await answer(conversation)  # Google's hand-over, before the line stood still
+    assert [line for _, line in judge.asked] == [NAME_CALL]
+    assert page.audio == 0
+    await asyncio.sleep(gemini_live.JUDGE_SETTLE_MS / 1000 + 0.1)
+    assert len(judge.asked) == 1  # the wait was called off, no second request
+    await conversation.aclose()
+
+
+async def test_a_short_name_call_is_judged_with_googles_turn_taking(quick_settle: float) -> None:
+    # "Emir, gel bak": two words after the opener, under JUDGE_AFTER_WORDS; the pause stands in
+    # for the hand-over Google never shows
+    judge = FakeJudge("other")
+    conversation, page = with_judge(judge)
+    for piece in [" Emir,", " gel bak"]:
+        await say(conversation, piece)
+    await asyncio.sleep(quick_settle)
+    assert [line for _, line in judge.asked] == ["Emir, gel bak"]
     await answer(conversation)
+    assert page.audio == 0
+    await conversation.aclose()
+
+
+async def test_a_verdict_on_part_of_the_line_never_drops_the_answer(quick_settle: float) -> None:
+    judge = FakeJudge("other")
+    conversation, page = with_judge(judge)
+    for piece in [" Emir,", " gel bak,", " sen de", " makarna ister misin?"]:
+        await say(conversation, piece)  # each pause asks again, JUDGE_ASKS_MAX times at most
+        await asyncio.sleep(quick_settle)
+    assert [line for _, line in judge.asked] == ["Emir,", "Emir, gel bak,", "Emir, gel bak, sen de"]
+    await answer(conversation)  # the last piece came after the last request
     assert page.audio > 0
     await conversation.aclose()
 
@@ -410,7 +444,9 @@ class NamesDot(FakeJudge):
 
 
 @pytest.mark.parametrize("own_turns", [False, True])
-async def test_a_line_that_names_the_assistant_later_is_answered(own_turns: bool) -> None:
+async def test_a_line_that_names_the_assistant_later_is_answered(
+    own_turns: bool, quick_settle: float
+) -> None:
     # "Emir, bir saniye bekle. Dot, saat kaç?": the first words alone read as for Emir
     judge = FakeJudge("other")  # whatever the judge says
     conversation, page = with_judge(judge)
@@ -418,6 +454,7 @@ async def test_a_line_that_names_the_assistant_later_is_answered(own_turns: bool
     conversation._turn_open = own_turns  # with Smart Turn: the user is still talking
     for piece in [" Emir,", " bir saniye", " bekle."]:
         await say(conversation, piece)
+    await asyncio.sleep(quick_settle)  # Google's turn-taking: a pause, so it is asked
     conversation._turn_open = False  # handed over; the rest of the transcript comes after
     for piece in [" Dot,", " saat kaç?"]:
         await say(conversation, piece)
@@ -504,6 +541,32 @@ async def test_a_late_transcript_while_dot_answers_never_mutes_the_next_line(
     await conversation.aclose()
 
 
+@pytest.mark.parametrize("turn_complete_after", [False, True])
+async def test_cutting_in_with_googles_turn_taking_closes_the_old_line(
+    turn_complete_after: bool,
+) -> None:
+    # Google's turn-taking (no Smart Turn): Dot answers, the late transcript of the answered line
+    # comes in, the user cuts in (Google sends `interrupted`, maybe a turnComplete after it),
+    # then says a line for Dot
+    judge = FakeJudge("other")
+    conversation, page = with_judge(judge)
+    await answer(conversation)
+    await say(conversation, NAME_CALL)  # late, while Dot speaks
+    await conversation._handle({"serverContent": {"interrupted": True}})
+    assert conversation._heard == []  # the old line is closed
+    assert conversation._history[-1] == ("user", NAME_CALL)
+    if turn_complete_after:
+        await done(conversation)
+    before = page.audio
+    await say(conversation, " Saat kaç?")
+    await asyncio.sleep(0.01)
+    await answer(conversation)
+    assert page.audio > before  # "Saat kaç?" is answered
+    assert judge.asked == []  # no opener once the old words are gone: nothing to judge
+    assert conversation._history[-1] == ("user", "Saat kaç?")
+    await conversation.aclose()
+
+
 async def test_a_verdict_is_forgotten_when_the_answer_ends() -> None:
     judge = FakeJudge("other", delay_s=1.0)
     conversation, _ = with_judge(judge)
@@ -584,7 +647,7 @@ async def test_a_line_that_asked_for_work_is_never_dropped_by_the_judge() -> Non
     await conversation.aclose()
 
 
-async def test_the_judge_sees_the_last_lines_of_the_conversation() -> None:
+async def test_the_judge_sees_the_last_lines_of_the_conversation(quick_settle: float) -> None:
     judge = FakeJudge("assistant")
     conversation, _ = with_judge(judge)
     await say(conversation, "Merhaba Dot.")
@@ -593,7 +656,7 @@ async def test_the_judge_sees_the_last_lines_of_the_conversation() -> None:
         {"serverContent": {"outputTranscription": {"text": "Merhaba!"}, "turnComplete": True}}
     )
     await say(conversation, NAME_CALL)
-    await asyncio.sleep(0)
+    await asyncio.sleep(quick_settle)
     context, _ = judge.asked[0]
     assert context == [("user", "Merhaba Dot."), ("assistant", "Merhaba!")]
     await conversation.aclose()
