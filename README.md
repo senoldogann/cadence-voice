@@ -163,19 +163,23 @@ python3 tools/bench_video.py bench/recordings/<date>-<model>-quick   # the 60 s 
 
 It needs macOS, a network and `GEMINI_API_KEY` (asked for when missing), and runs one session at a time. Results go to `bench/results/<date>-<model>[-quick].json` and `.md`; recordings (the microphone and what the page played, side by side) to `bench/recordings/` (not committed). How each number is taken is in [docs/EVALUATION.md](docs/EVALUATION.md#4-cadence-bench-live-scenes-cadence-on-and-off).
 
-The quick run of 2026-12-04 (`gemini-4-live`, Apple M4, 12 sessions, 4.3 minutes; [bench/results/2026-12-04-gemini-4-live-quick.md](bench/results/2026-12-04-gemini-4-live-quick.md)). One repetition per scene, so a count is one event and the times are a handful of turns: a smoke test of the harness, not yet a result.
+Two full Turkish runs of 2026-12-04 (`gemini-4-live`, Apple M4, 12 scenes x 3 repetitions x 2 arms, 72 sessions and about 19 minutes each): the **baseline** at commit `cd83405` ([bench/results/baseline-2026-12-04](bench/results/baseline-2026-12-04/2026-12-04-gemini-4-live.md)) and the run **after** the changes listed below it, at commit `27eaab0` ([bench/results/after-2026-12-04](bench/results/after-2026-12-04/2026-12-04-gemini-4-live.md)). Times are p50 / p95, counts k of n. Three repetitions are few: a count of 1 in 6 is one event, and the bare arm's own side-talk count went from 1/6 to 4/6 between the two runs with nothing changed in it.
 
-| Metric | Cadence off | Cadence on | How |
-|---|---|---|---|
-| False cut-in on noises (a cough under the voice) | 0/1 | 0/1 | measured |
-| Cut in at a 1.0 s mid-sentence pause | 0/1 | 0/1 | measured |
-| Barge-in: first word to the voice ducking | 231 ms | 181 ms | measured at the WebSocket |
-| Goes on after a short "evet" (higher is better) | 0/1 | 1/1 | measured |
-| Side talk answered | 0/2 | 0/2 | measured |
-| Lines for the agent left unanswered | 0/2 | 0/2 | measured |
-| Longest silence during an 8 s tool | 8600 ms | 3640 ms | measured (server audio) |
-| User stops -> reply first audio, p50 / p95 | 1109 / 1308 ms (n=6) | 967 / 1426 ms (n=6) | measured |
-| User stops -> first sound, p50 / p95 | 1119 / 1320 ms (n=6) | 240 / 1441 ms (n=6) | simulated (page rule) |
+| Metric | Off, baseline | On, baseline | Off, after | On, after | How |
+|---|---|---|---|---|---|
+| False cut-in on noises | 0/15 | 0/15 | 0/15 | 0/15 | measured |
+| Noise paused the voice (a stutter, no cut) | n/a | 0/15 | n/a | 0/15 | measured |
+| Cut in at a 0.6 s mid-sentence pause | 0/3 | 1/3 | 0/3 | 0/3 | measured |
+| Cut in at a 1.0 s mid-sentence pause | 1/3 | 1/3 | 1/3 | 1/3 | measured |
+| Barge-in: first word to the voice ducking | 238 / 430 ms | 184 / 202 ms | 255 / 361 ms | 163 / 201 ms | measured at the WebSocket |
+| Goes on after a short "evet" / "hı hı" (higher is better) | 0/6 | 6/6 | 0/6 | 6/6 | measured |
+| Side talk answered | 1/6 | 1/6 | 4/6 | 1/6 | measured |
+| Lines for the agent left unanswered | 1/6 | 0/6 | 0/6 | 0/6 | measured |
+| Longest silence during an 8 s tool | 8520 / 8680 ms | 3200 / 3220 ms | 8540 / 8580 ms | 1260 / 1400 ms | measured (page murmur not simulated) |
+| User stops -> reply first audio | 1070 / 1328 ms (n=34) | 1052 / 1459 ms (n=34) | 1035 / 1345 ms (n=35) | 999 / 1223 ms (n=35) | measured |
+| User stops -> first sound | 1080 / 1340 ms (n=34) | 240 / 1179 ms (n=34) | 1041 / 1358 ms (n=35) | 240 / 1180 ms (n=35) | simulated (page rule) |
+
+What changed between the two (each measured on its own scenes first, [docs/EVALUATION.md](docs/EVALUATION.md#results-of-2026-12-04-baseline-and-after)): progress lines during a task timed by Dot's silence instead of the clock; Smart Turn ends a turn at 200 ms of quiet when it is sure (P >= 0.9); an answer to half a sentence is held while the user goes on; a line that calls someone else ("Oğlum, ...") gets no answer, and a line Dot ignored no longer runs into the next; the persona answers what it knows without the tool. Reply latency barely moved: from the hand-over Google takes a p50 of 700 to 760 ms to its first audio, so a reply p50 under 800 ms is out of reach on this path by turn-taking alone. The earlier quick run (one repetition, a smoke test) is in [bench/results/2026-12-04-gemini-4-live-quick.md](bench/results/2026-12-04-gemini-4-live-quick.md).
 
 ## What is verified
 
@@ -188,7 +192,7 @@ Verified by automated tests in this repository (`make check`):
 - `ruff`, `ruff format`, and `mypy --strict` against LiveKit's real type information;
 - `cadence-bench`'s manifest rules, scoring maths, sounds (with fake `say` and downloads), the bare baseline bridge, and every scene kind against a scripted local voice server; the demo's key prompt and fake lookup tool.
 
-Verified on 2026-12-04 with a live Gemini Live key: the `cadence-bench --quick` run in the Benchmark section (both arms), and the one-line demo installed by `uvx` from a local clone of this commit: it asks for the key on a terminal, stops with a message without one, and serves the page and a Gemini session. Not yet verified: the same line against the GitHub URL before this commit is pushed, and the model actually calling `--demo-work`'s tool on a spoken request.
+Verified on 2026-12-04 with a live Gemini Live key: the `cadence-bench --quick` run and the two full Turkish runs in the Benchmark section (both arms), and the one-line demo installed by `uvx` from a local clone of this commit: it asks for the key on a terminal, stops with a message without one, and serves the page and a Gemini session. Not yet verified: the same line against the GitHub URL before this commit is pushed, and the model actually calling `--demo-work`'s tool on a spoken request.
 
 Verified on 2026-12-02 with live keys, by `tools/e2e_call.py` (a synthetic caller whose Turkish voice comes from the project's own TTS chain), `cadence-doctor --live` and `tools/measure_llm_ttft.py`, against a LiveKit Cloud project in Frankfurt and a worker on a MacBook (Apple M4). Only the LiveKit, Deepgram and Anthropic keys existed, so the five chain entries that had credentials were exercised and the two that had none (`cartesia:sonic-3`, `openai:gpt-4.1-mini`) were not:
 
