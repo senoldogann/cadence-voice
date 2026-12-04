@@ -1,28 +1,93 @@
-"""Does the voice jump in when the user pauses mid-sentence? Now a cadence-bench scene.
+"""Does the voice jump in when the user pauses mid-sentence? (virtual microphone)
 
+Two ways to run it:
+
+    # against a voice server that is already running (local/ab_turn_end.sh does this), any pause
+    nice -n 19 .venv/bin/python -m cadence.local --gemini --port 18782 &
+    nice -n 19 .venv/bin/python local/probe_midpause.py --port 18782 --pause 450
+
+    # as cadence-bench scenes, Cadence on and off (starts its own servers), 600 or 1000 ms only
     nice -n 19 .venv/bin/python local/probe_midpause.py [--pause 600|1000] [--rounds 3]
 
-Runs the ``<lang>-midpause-<pause>`` scenes of ``cadence-bench`` (src/cadence/bench), Cadence on
-and off. The measurements of 2026-12-03 in docs/LOCAL_VOICE.md used the earlier one-off version
-of this script (git history); the scene is the same idea: a cut-in is agent audio arriving
-before the sentence's last frame went out.
+With ``--port`` (or ``--url``) it is the one-off probe behind the 2026-12-03/04 numbers in
+docs/LOCAL_VOICE.md: four Turkish sentences, each with two pauses of ``--pause`` ms (macOS ``say``
+``[[slnc]]``), one session, and the last line ``--- pause N ms: cut in on k of 4 sentences``.
+Lines are now rendered by cadence-bench's ``speech()`` (trimmed and levelled), where that probe
+had its own trim. Without either it runs the ``<lang>-midpause-<pause>`` scenes of cadence-bench.
+In both, a cut-in is agent audio arriving before the sentence's last frame went out.
 """
 
 from __future__ import annotations
 
 import argparse
+import asyncio
 import sys
 
-from cadence.bench.cli import main as bench
+SENTENCES = [
+    "Bugün şey [[slnc {p}]] markete gittim ve [[slnc {p}]] süt almayı unuttum.",
+    "Aslında ben [[slnc {p}]] yarın için bir plan yapıyordum ama [[slnc {p}]] emin değilim.",
+    "Hani geçen hafta [[slnc {p}]] konuştuğumuz o film vardı ya, [[slnc {p}]] onu izledim.",
+    "Şimdi bak [[slnc {p}]] şöyle bir fikrim var, [[slnc {p}]] belki saçma gelecek.",
+]
+BENCH_PAUSES = (600, 1000)
 
 
-def main() -> int:
+async def probe_running(url: str, voice: str, pause: int) -> int:
+    """Play the sentences into the server at ``url``; returns how many were cut into."""
+    import aiohttp
+    from bench_loop_e2e import Listener, play, render, silence
+
+    clips = [render(voice, s.format(p=pause)) for s in SENTENCES]
+    cut_ins = 0
+    async with (
+        aiohttp.ClientSession() as http,
+        http.ws_connect(f"{url}/ws", max_msg_size=1 << 22) as ws,
+    ):
+        await ws.receive()  # hello
+        listener = Listener(ws)
+        await asyncio.sleep(1.0)
+        for index, pcm in enumerate(clips):
+            stamp: dict[str, float] = {}
+            await play(ws, pcm, stamp)
+            early = [t for t, _, _ in listener.audio if stamp["first"] <= t < stamp["last"]]
+            cut_ins += bool(early)
+            print(f"{index + 1} {'CUT IN' if early else 'waited'}", flush=True)
+            await silence(ws, 4.0)
+            await listener.let_it_finish(ws, stamp["last"])
+            await asyncio.sleep(0.5)
+    print(f"--- pause {pause} ms: cut in on {cut_ins} of {len(clips)} sentences", flush=True)
+    return cut_ins
+
+
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--pause", type=int, choices=[600, 1000], default=1000)
-    parser.add_argument("--lang", default="tr")
-    parser.add_argument("--rounds", type=int, default=3)
-    args = parser.parse_args()
-    return bench(["--only", f"{args.lang}-midpause-{args.pause}", "--reps", str(args.rounds)])
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--port", type=int, help="probe the voice server on 127.0.0.1:PORT")
+    target.add_argument("--url", help="probe the voice server at this URL (http://host:port)")
+    parser.add_argument(
+        "--pause",
+        type=int,
+        default=None,
+        help="pause in ms: any value with --port/--url (default 450), "
+        "600 or 1000 for the bench scenes (default 1000)",
+    )
+    parser.add_argument("--voice", default="Yelda", help="macOS voice (--port/--url only)")
+    parser.add_argument("--lang", default="tr", help="bench scenes only")
+    parser.add_argument("--rounds", type=int, default=3, help="bench scenes only")
+    args = parser.parse_args(argv)
+    if args.port is not None or args.url:
+        url = (args.url or f"http://127.0.0.1:{args.port}").rstrip("/")
+        pause = 450 if args.pause is None else args.pause
+        if pause <= 0:
+            parser.error("--pause must be above 0")
+        asyncio.run(probe_running(url, args.voice, pause))
+        return 0
+    pause = 1000 if args.pause is None else args.pause
+    if pause not in BENCH_PAUSES:
+        parser.error(f"the bench scenes have pauses of 600 and 1000 ms; for {pause} use --port")
+    from cadence.bench.cli import main as bench
+
+    return bench(["--only", f"{args.lang}-midpause-{pause}", "--reps", str(args.rounds)])
 
 
 if __name__ == "__main__":

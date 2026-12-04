@@ -11,7 +11,9 @@ transport and the interruption path measurable without any engine.
 from __future__ import annotations
 
 import argparse
+import errno
 import logging
+import socket
 import webbrowser
 
 from aiohttp import web
@@ -69,6 +71,34 @@ def build_brain(name: str, front: str, model: str | None) -> Brain:
     return RoutedBrain(build_front(front, model), DotBrain())
 
 
+def port_in_use_message(port: int) -> str:
+    return (
+        f"Port {port} is already in use (another voice server?). "
+        f"Stop it, or start this one on another port: --port {port + 1}"
+    )
+
+
+def check_port(port: int) -> None:
+    """Stop with a plain message, before any key prompt, when ``port`` cannot be served."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # as aiohttp binds
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError as error:
+            if error.errno == errno.EADDRINUSE:
+                raise SystemExit(port_in_use_message(port)) from None
+            raise
+
+
+def serve(app: web.Application, port: int) -> None:
+    try:
+        web.run_app(app, host="127.0.0.1", port=port, print=None)
+    except OSError as error:  # taken between check_port and here
+        if error.errno == errno.EADDRINUSE:
+            raise SystemExit(port_in_use_message(port)) from None
+        raise
+
+
 def run_gemini(
     port: int, voice: str | None, open_page: bool, to_dot: bool, demo: bool = False
 ) -> None:
@@ -88,13 +118,20 @@ def run_gemini(
     dot = DotBrain() if to_dot else None
     # when the user hangs up mid-task, cancelling work closes the run on Dot's side too
     work: WorkHandler | None = dot.work if dot else None
-    if demo and work is None:
+    demo_on = demo and work is None
+    if demo_on:
         work = demo_work(voice_tr.COPY)
     app = VoiceAgent(voice_tr.COPY, work=work, voice=voice).app()
     url = f"http://127.0.0.1:{port}"
 
     async def announce(_: web.Application) -> None:
         print(f"Voice (Gemini Live) is on {url}. Ctrl+C stops it.", flush=True)
+        if demo_on:
+            print(
+                "Demo tool is on: ask it to look something up and a fake 6 s lookup answers "
+                "(nothing real is done).",
+                flush=True,
+            )
         if open_page:
             webbrowser.open(url)
 
@@ -104,7 +141,7 @@ def run_gemini(
 
     app.on_startup.append(announce)
     app.on_cleanup.append(close_dot)
-    web.run_app(app, host="127.0.0.1", port=port, print=None)
+    serve(app, port)
 
 
 def main() -> None:
@@ -158,6 +195,7 @@ def main() -> None:
         help="with --gemini: a fake 6 s lookup tool, to hear the progress lines and the hand-back",
     )
     args = parser.parse_args()
+    check_port(args.port)
     if args.gemini:
         run_gemini(
             args.port,
@@ -206,7 +244,7 @@ def main() -> None:
             webbrowser.open(url)
 
     app.on_startup.append(announce)
-    web.run_app(app, host="127.0.0.1", port=args.port, print=None)
+    serve(app, args.port)
 
 
 if __name__ == "__main__":

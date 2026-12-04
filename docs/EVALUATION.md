@@ -52,7 +52,7 @@ prints what the *current* policy would have done with that conversation. To keep
 `cadence-bench` (`src/cadence/bench`, `make bench`, `make bench-quick`) asks the question the three levels above cannot: with a real model, does it *feel* like a person? It plays fixed scenes into two local voice servers through the real page protocol, one session at a time:
 
 - **Cadence on**: `VoiceAgent` as a project runs it (speech gate, Smart Turn, listening sounds, soft hand-over and resume, progress lines, the copy's persona).
-- **Cadence off**: the same model through a bare bridge (`cadence.bench.baseline.BareGeminiLive`): Google's own turn detection with its defaults, every microphone frame sent (no speech gate), no listening sounds, no `resume`, no system instruction, the same tool answered once with no progress lines.
+- **Cadence off**: the same model through a bare bridge (`cadence.bench.baseline.BareGeminiLive`): Google's own turn detection with its defaults, every microphone frame sent (no speech gate), no listening sounds, no `resume`, no system instruction, the same tool answered once with no progress lines. It keeps one guard of Cadence's bridge, which it inherits: a second tool call while one runs is answered silently with the copy's "busy" line instead of starting a second task (`GeminiLiveConversation._handle`). That can only help the bare arm (no doubled "let me look" and no second wait), so it does not inflate Cadence's lead.
 
 A virtual page (`cadence.bench.page.FakePage`) is the user and the browser: it streams a line in real time, 20 ms per frame, plays the agent's audio at real speed, pauses on the gate and resumes or drops it as `cadence-voice.js` does, and sends the same playback reports. User lines are macOS voices (`say`, cached in `~/.cache/cadence/bench`); noises are ESC-50 clips, downloaded on the first run from a pinned commit and checked against the manifest's sha256 (CC BY-NC: never bundled). No room and no echo: this measures the pipeline and the decisions, not a microphone.
 
@@ -61,6 +61,7 @@ Scenes live in `src/cadence/bench/scenes_v1.json`, Turkish first and the same sc
 | Metric | Scene | How it is taken | Kind |
 |---|---|---|---|
 | False cut-in on noises | a long answer; 2.5 s in, a cough, sneeze, click, keyboard or knock | the server sent `stop` within 3 s | measured |
+| Noise paused the voice (Cadence on only) | the same noise scenes | the speech gate paused the page (`held`), even if it then resumed: a stutter the user hears, not a cut | measured |
 | Mid-pause cut-in (0.6 / 1.0 s) | a sentence with two pauses of that length | agent audio arrived before the sentence's last frame went out | measured |
 | Barge-in duck | a long answer, then "Dur dur, bir saniye..." | its first frame to the page going quiet (paused on `gate`, or `stop`), at the WebSocket: the sound card's own delay is not in it | measured |
 | Yield resume | a long answer, then "Evet." / "Hı hı." | no `stop` within 3 s and the voice plays on | measured |

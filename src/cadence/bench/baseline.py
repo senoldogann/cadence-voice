@@ -11,6 +11,10 @@ What "Cadence off" means, so the difference in the scorecard is Cadence's alone:
 
 It keeps what any bridge to a page must do: play the audio, and go quiet when Google says the
 user cut in. ``working`` messages still mark the tool's run, only for the bench's page to time it.
+
+One guard of Cadence's bridge stays, inherited from ``GeminiLiveConversation._handle``: a second
+tool call while one runs is answered silently (``work_busy``) rather than starting another task.
+It can only help this arm (no doubled lookup, no second wait), so the comparison stays fair to it.
 """
 
 from __future__ import annotations

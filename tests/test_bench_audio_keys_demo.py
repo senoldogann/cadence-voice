@@ -4,6 +4,7 @@ No network: downloads and ``say`` are fakes."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import io
 import json
@@ -219,10 +220,13 @@ def test_no_terminal_or_no_answer_stops_with_a_message() -> None:
 
 
 def test_the_default_environment_is_the_process_one(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv(KEY_NAME, raising=False)
-    assert ensure_gemini_key(ask=lambda _: "k", interactive=lambda: True, out=io.StringIO()) == "k"
     import os
 
+    # setenv first so monkeypatch remembers the original state, then remove it: the key that
+    # ensure_gemini_key writes is undone after the test, whether or not one was set before.
+    monkeypatch.setenv(KEY_NAME, "before")
+    monkeypatch.delenv(KEY_NAME)
+    assert ensure_gemini_key(ask=lambda _: "k", interactive=lambda: True, out=io.StringIO()) == "k"
     assert os.environ[KEY_NAME] == "k"
 
 
@@ -250,6 +254,82 @@ def test_both_copies_have_demo_lines_and_a_copy_without_them_has_no_demo() -> No
 
     with pytest.raises(ValueError, match="no demo lines"):
         demo_work(replace(voice_en.COPY, demo_result=""))
+
+
+# --- the demo's command line ------------------------------------------------------------------
+
+
+def test_a_taken_port_is_said_plainly_before_any_key_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import socket
+    import sys
+
+    from cadence.local import __main__ as voice
+
+    monkeypatch.setattr(voice, "run_gemini", pytest.fail)  # stops before the key prompt
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        port = taken.getsockname()[1]
+        monkeypatch.setattr(sys, "argv", ["cadence-voice", "--gemini", "--port", str(port)])
+        with pytest.raises(SystemExit, match=rf"Port {port} is already in use.*--port {port + 1}"):
+            voice.main()
+    voice.check_port(port)  # free again: no exit
+
+
+def test_a_port_taken_after_the_check_gives_the_same_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import errno
+
+    from aiohttp import web
+
+    from cadence.local import __main__ as voice
+
+    def busy(*_: Any, **__: Any) -> None:
+        raise OSError(errno.EADDRINUSE, "address in use")
+
+    def other(*_: Any, **__: Any) -> None:
+        raise OSError(errno.EACCES, "permission denied")
+
+    monkeypatch.setattr(web, "run_app", busy)
+    with pytest.raises(SystemExit, match="Port 8780 is already in use"):
+        voice.serve(web.Application(), 8780)
+    monkeypatch.setattr(web, "run_app", other)
+    with pytest.raises(PermissionError):
+        voice.serve(web.Application(), 8780)
+
+
+@pytest.mark.parametrize("demo", [True, False])
+def test_demo_work_says_on_startup_that_the_demo_tool_is_on(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], demo: bool
+) -> None:
+    from aiohttp import web
+
+    from cadence.local import __main__ as voice
+
+    monkeypatch.setenv(KEY_NAME, "test-key")
+
+    def serve(app: web.Application, port: int) -> None:
+        asyncio.run(app.on_startup[-1](app))  # the announcement, without serving
+
+    monkeypatch.setattr(voice, "serve", serve)
+    voice.run_gemini(18999, None, open_page=False, to_dot=False, demo=demo)
+    out = capsys.readouterr().out
+    assert "is on http://127.0.0.1:18999" in out
+    assert ("Demo tool is on" in out) is demo
+
+
+def test_every_cadence_bench_option_has_help() -> None:
+    from cadence.bench import cli
+
+    out = io.StringIO()
+    with pytest.raises(SystemExit), contextlib.redirect_stdout(out):
+        cli.parse_args(["--help"])
+    text = " ".join(out.getvalue().split())
+    for words in ("first port of the servers", "Gemini Live model id", "JSON report", "WAV"):
+        assert words in text
 
 
 async def test_the_bench_task_is_the_manifests() -> None:

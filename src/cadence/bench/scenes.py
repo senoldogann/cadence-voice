@@ -4,7 +4,8 @@ Each repetition is its own WebSocket session (one model session on the server). 
 measured, per kind (``manifest.KINDS``):
 
 - ``noise``: ask for a long answer; 2.5 s into it, a noise on the microphone. Cut in: the server
-  sent ``stop`` within ``observe_s``.
+  sent ``stop`` within ``observe_s``. Held: the speech gate paused the voice on the page (a
+  stutter the user hears even when it resumes).
 - ``midpause``: a sentence with pauses of ``pause_ms``. Cut in: agent audio arrived before the
   sentence's last frame went out.
 - ``barge_in``: the same long answer, then an interruption. Duck: its first frame to the voice
@@ -69,6 +70,7 @@ class SceneResult:
     rep: int
     pause_ms: int = 0
     cut_in: bool | None = None
+    held: bool | None = None  # noise: the gate paused the voice (an audible stutter, not a cut)
     duck_ms: float | None = None
     resumed: bool | None = None
     dead_air_ms: float | None = None
@@ -174,6 +176,7 @@ class SceneRunner:
         stopped = page.first_event(("stop",), at) is not None
         if kind == "noise":
             result.cut_in = stopped
+            result.held = page.first_event(("held",), at) is not None
         elif kind == "barge_in":
             duck = page.first_event(("stop", "held"), at)
             result.duck_ms = None if duck is None else (duck - at) * 1000

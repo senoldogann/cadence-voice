@@ -24,6 +24,12 @@ class Metric:
 
 METRICS: tuple[Metric, ...] = (
     Metric("false_cut_in", "False cut-in on noises", "count", "measured: `stop` at the WebSocket"),
+    Metric(
+        "noise_held",
+        "Noise paused the voice (audible stutter, no cut)",
+        "count",
+        "measured: the gate paused the page (`held`), Cadence on only",
+    ),
     Metric("midpause_cut_in_600", "Cut in at a 0.6 s mid-sentence pause", "count", "measured"),
     Metric("midpause_cut_in_1000", "Cut in at a 1.0 s mid-sentence pause", "count", "measured"),
     Metric(
@@ -107,6 +113,14 @@ def score(results: list[dict[str, Any]]) -> dict[str, dict[str, dict[str, Any]]]
         }
         summary = {
             "false_cut_in": count(flags("noise", "cut_in")),
+            # Only Cadence's gate pauses the page; runs before this field existed lack it.
+            "noise_held": count(
+                [
+                    bool(r["held"])
+                    for r in ok
+                    if arm == "on" and r["kind"] == "noise" and r.get("held") is not None
+                ]
+            ),
             "midpause_cut_in_600": count(midpause[600]),
             "midpause_cut_in_1000": count(midpause[1000]),
             "barge_in_duck_ms": timing(

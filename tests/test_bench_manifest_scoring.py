@@ -223,8 +223,8 @@ def turn(reply: float | None, sound: float | None) -> dict[str, Any]:
 
 def test_score_counts_and_times_per_language_and_arm() -> None:
     rows = [
-        row("noise", cut_in=True, turns=[turn(900, 220)]),
-        row("noise", cut_in=False, turns=[turn(1100, 240)]),
+        row("noise", cut_in=True, held=False, turns=[turn(900, 220)]),
+        row("noise", cut_in=False, held=True, turns=[turn(1100, 240)]),
         row("noise", error="no_reply"),  # left out of n
         row("midpause", pause_ms=600, cut_in=True),
         row("midpause", pause_ms=1000, cut_in=False, turns=[turn(1000, 1000)]),
@@ -240,7 +240,7 @@ def test_score_counts_and_times_per_language_and_arm() -> None:
         ]),
         row("work", tool_called=True, dead_air_ms=3600.0, turns=[turn(4600, 4600)]),
         row("work", tool_called=False),
-        row("noise", arm="off", cut_in=True),
+        row("noise", arm="off", cut_in=True, held=False),
     ]  # fmt: skip
     scores = score(rows)
     on, off = scores["tr"]["on"], scores["tr"]["off"]
@@ -257,7 +257,16 @@ def test_score_counts_and_times_per_language_and_arm() -> None:
     assert on["listening_sound_ms"] == {"n": 3, "p50": 240, "p95": 1000}
     assert on["_errors"] == {"n": 1}
     assert off["false_cut_in"] == {"n": 1, "count": 1}
+    assert on["noise_held"] == {"n": 2, "count": 1}
+    assert off["noise_held"] == {"n": 0, "count": 0}  # Cadence on only: "n/a" off
     assert set(METRIC_NAMES) <= set(on)
+
+
+def test_noise_held_is_n_a_for_runs_from_before_the_field() -> None:
+    scores = score([row("noise", cut_in=False)])  # a row of the 2026-12-04 quick run: no "held"
+    assert scores["tr"]["on"]["noise_held"] == {"n": 0, "count": 0}
+    held = next(metric for metric in METRICS if metric.name == "noise_held")
+    assert cell(held, scores["tr"]["on"]["noise_held"]) == "n/a"
 
 
 def test_cells_say_n_and_what_went_missing() -> None:

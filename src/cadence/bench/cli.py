@@ -47,12 +47,30 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--only", action="append", default=[], help="scene id (repeatable)")
     parser.add_argument("--reps", type=int, default=0, help="repetitions (default 3, quick 1)")
     parser.add_argument("--arms", default="off,on", help="which arms, in order (off,on)")
-    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
-    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=DEFAULT_PORT,
+        help=f"first port of the servers the bench starts, one per arm and language "
+        f"(default {DEFAULT_PORT})",
+    )
+    parser.add_argument(
+        "--model", default=DEFAULT_MODEL, help=f"Gemini Live model id (default {DEFAULT_MODEL})"
+    )
     parser.add_argument("--on-url", help="a running Cadence voice server (http://127.0.0.1:PORT)")
     parser.add_argument("--off-url", help="a running baseline server")
-    parser.add_argument("--out", type=Path, default=Path("bench/results"))
-    parser.add_argument("--recordings", type=Path, default=Path("bench/recordings"))
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=Path("bench/results"),
+        help="folder for the JSON report and Markdown scorecard (default bench/results)",
+    )
+    parser.add_argument(
+        "--recordings",
+        type=Path,
+        default=Path("bench/recordings"),
+        help="folder for each scene's stereo WAV and event marks (default bench/recordings)",
+    )
     parser.add_argument("--prepare", action="store_true", help="only render and fetch the audio")
     args = parser.parse_args(argv)
     args.arms = [arm.strip() for arm in args.arms.split(",") if arm.strip()]
@@ -215,7 +233,7 @@ def summary_line(result: SceneResult) -> str:
     if result.error:
         return f"error {result.error}"
     parts = []
-    for key in ("cut_in", "resumed", "tool_called"):
+    for key in ("cut_in", "held", "resumed", "tool_called"):
         value = getattr(result, key)
         if value is not None:
             parts.append(f"{key}={value}")

@@ -15,6 +15,7 @@ Times are p50 / p95. Counts are k of n. Lower is better except where marked (hig
 | Metric | Cadence off | Cadence on | How |
 |---|---|---|---|
 | False cut-in on noises | 0/1 | 0/1 | measured: `stop` at the WebSocket |
+| Noise paused the voice (audible stutter, no cut) | n/a | n/a | measured: the gate paused the page (`held`), Cadence on only; row added after this run, not recorded in it |
 | Cut in at a 0.6 s mid-sentence pause | n/a | n/a | measured |
 | Cut in at a 1.0 s mid-sentence pause | 0/1 | 0/1 | measured |
 | Barge-in: first word to the voice ducking | 231 / 231 ms (n=1) | 181 / 181 ms (n=1) | measured at the WebSocket (no sound card) |

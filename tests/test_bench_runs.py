@@ -185,7 +185,9 @@ async def test_noise_yield_and_barge_in_with_and_without_cadence(
     off = await run(runner, servers["off"], manifest, "tr-noise-cough", "off")
     assert (on.error, off.error) == (None, None)
     assert on.cut_in is False  # held on the gate, then resumed
+    assert on.held is True  # ...which the user hears as a short pause
     assert off.cut_in is True  # a bare bridge stops on any sound
+    assert off.held is False  # no gate, nothing to pause on
     assert on.turns[0].reply_ms is not None
     assert on.turns[0].reply_ms > 150
     assert on.turns[0].ack  # the page played a listening sound before the reply
