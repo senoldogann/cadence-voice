@@ -81,16 +81,15 @@ framework publishes a number for "feels human". Two things change that:
 ## Decided by the author
 
 - Direction: benchmark + one-command demo first (2026-12-04).
+- Build it as written (2026-12-04).
+- No PyPI for now: installing from GitHub is enough (2026-12-04).
+- The video and the scripted lines use macOS voices only, no human recording (2026-12-04).
 
 ## Calls made by Dot (check these)
 
 - Baseline = bare Gemini Live, not other frameworks, for this round.
 - Live replay is the benchmark; offline scenarios stay as the CI gate.
 - The demo installs from GitHub, not PyPI (earlier rule: no package publishing without the author).
-
-- Build it as written (2026-12-04).
-- No PyPI for now: installing from GitHub is enough (2026-12-04).
-- The video and the scripted lines use macOS voices only, no human recording (2026-12-04).
 
 ## Left to the builder
 
