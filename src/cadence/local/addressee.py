@@ -13,7 +13,7 @@ last few lines of the conversation. A verdict that is late, failed or rate-limit
 the bridge never drops an answer without one (``gemini_live.GeminiLiveConversation``).
 
 Opt-in (``VoiceAgent(addressee_judge=True)`` or ``CADENCE_ADDRESSEE_JUDGE=on``): measured on
-the free tier it was right on every verdict but almost always too late to drop the answer, and
+the free tier it was right on every verdict but usually too late to drop the answer, and
 the model with the persona alone answered no side talk on the bench (docs/EVALUATION.md).
 
 Free tier: the same ``GEMINI_API_KEY`` as the voice; each prefiltered line costs one request.
@@ -223,7 +223,7 @@ def _ms(began: float) -> float:
 def enabled() -> bool:
     """The judge is opt-in: ``CADENCE_ADDRESSEE_JUDGE=on`` (or 1, yes, true) turns it on; unset
     or anything else leaves it off. Measured on the free tier it was right on every verdict but
-    almost always too late to drop the answer, while it sends lines of the conversation as text
+    usually too late to drop the answer, while it sends lines of the conversation as text
     to a second Google model (docs/EVALUATION.md)."""
     flag = os.environ.get("CADENCE_ADDRESSEE_JUDGE", "off").strip().lower()
     return flag in ("on", "1", "yes", "true")

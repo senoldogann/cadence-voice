@@ -371,7 +371,10 @@ def test_the_addressee_judge_flag_reaches_the_gemini_agent(
     argv = ["cadence-voice", "--gemini", "--port", "18996"]
     monkeypatch.setattr(sys, "argv", argv + (["--addressee-judge"] if flag else []))
     voice.main()
-    assert made[0].addressee_judge is flag  # off unless asked for
+    # the flag passes True; without it None leaves it to CADENCE_ADDRESSEE_JUDGE (unset: off)
+    assert made[0].addressee_judge is (True if flag else None)
+    judge = made[0]._addressee_judge()
+    assert (judge is not None) is flag
 
 
 def test_every_cadence_bench_option_has_help() -> None:

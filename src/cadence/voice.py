@@ -83,10 +83,12 @@ class VoiceAgent:
     overrides ``GEMINI_API_KEY``. ``allowed_origins`` lists the exact origins of other sites whose
     pages may connect and load the client (``("https://app.example.com",)``). ``authorize`` is your
     own check of each session request (a login cookie, a token), sync or async.
-    ``addressee_judge=True`` (opt-in, off by default; or ``CADENCE_ADDRESSEE_JUDGE=on``) asks a
-    fast text model whom a line opening with "Name," is for, and drops the answer to one said to
-    someone else in the room; it needs an ``addressee_prompt`` in the copy and a key. When on,
-    those lines and the last 4 lines of the conversation go as text to a second Google model.
+    ``addressee_judge=True`` (opt-in, off by default) asks a fast text model whom a line opening
+    with "Name," is for, and drops the answer to one said to someone else in the room; it needs
+    an ``addressee_prompt`` in the copy and a key. When on, those lines and the last 4 lines of
+    the conversation go as text to a second Google model. ``None`` (the default) reads
+    ``CADENCE_ADDRESSEE_JUDGE`` (only ``on``, 1, yes or true turn it on); an explicit ``True`` or
+    ``False`` wins over the environment.
     """
 
     copy: LiveCopy
@@ -98,7 +100,7 @@ class VoiceAgent:
     api_key: str | None = None
     allowed_origins: Iterable[str] = ()
     authorize: Authorize | None = None
-    addressee_judge: bool = False
+    addressee_judge: bool | None = None
     _judge: turn_end.Judge | None = field(default=None, init=False, repr=False)
     _addressee: addressee.GeminiAddresseeJudge | None = field(default=None, init=False, repr=False)
     _addressee_made: bool = field(default=False, init=False, repr=False)
@@ -139,7 +141,8 @@ class VoiceAgent:
         """One judge for every session of this agent, made on the first."""
         if not self._addressee_made:
             self._addressee_made = True
-            if self.addressee_judge or addressee.enabled():
+            on = addressee.enabled() if self.addressee_judge is None else self.addressee_judge
+            if on:
                 self._addressee = addressee.make_judge(self.copy, self.api_key)
             log.info(
                 "addressee judge: %s",

@@ -116,16 +116,18 @@ WORK_TICK_S = 0.1  # how often the quiet is checked
 DROP_MAX_S = 6.0
 # The addressee judge (``addressee.py``) on a line that opens with one word and a comma: it is
 # asked once the line has JUDGE_AFTER_WORDS words after that one, or when the turn is handed
-# over, whichever comes first, so its answer (0.5 to 1 s) is usually in before the model's first
-# audio (about 1 s after the hand-over). An answer still out then holds that first audio at most
-# JUDGE_HOLD_MS; later than that, the line is answered as if there were no judge. Only a verdict
-# on the whole line drops an answer: a line that grew after it was asked is asked again once the
-# user is done (at the hand-over and on each transcript piece after it), JUDGE_ASKS_MAX requests
-# a line at most; and a line that names the assistant anywhere is never dropped. With Google's
+# over, whichever comes first, so its answer (0.5 to 1 s) can be in before the model's first
+# audio (about 1 s after the hand-over; measured on the free tier: 6 of 17 verdicts were). An
+# answer still out then holds that first audio at most JUDGE_HOLD_MS; later than that, the line
+# is answered as if there were no judge. Only a verdict on the whole line drops an answer: a
+# line that grew after it was asked is asked again once the user is done (at the hand-over and
+# on each transcript piece after it), JUDGE_ASKS_MAX requests a line at most; and a line that
+# names the assistant anywhere is never dropped. With Google's
 # turn-taking, which shows no hand-over and sends the transcript in pieces a few ms apart, the
 # line is asked about (whatever its length, "Emir, gel bak" too) once no new piece came for
-# JUDGE_SETTLE_MS, or at the answer's first audio if it grew since: one request per pause, not
-# one per piece, so the free tier's per-minute limit is not spent in a burst.
+# JUDGE_SETTLE_MS: one request per pause, not one per piece, so the free tier's per-minute limit
+# is not spent in a burst. A line still growing at the answer's first audio is not asked about
+# then: no verdict could be in time, and waiting for it would only hold that audio.
 JUDGE_AFTER_WORDS = 3
 JUDGE_HOLD_MS = 150
 JUDGE_ASKS_MAX = 3
@@ -566,12 +568,14 @@ class GeminiLiveConversation:
         self._settle = None
         self._maybe_judge(handed_over=True)
 
-    def _judge_unsettled_line(self) -> None:
+    def _skip_unsettled_line(self) -> None:
         """Google's turn-taking, at the answer's first audio: a line that grew since the last
-        request and has not stood still yet is asked about now, as it stands."""
+        request and has not stood still yet is not asked about now. The judge takes 0.5 to 1 s
+        and the first audio waits JUDGE_HOLD_MS at most, so a request sent here could never be
+        in time; it would only hold that audio and spend a request. The line is answered."""
         if self._settle is not None:
             self._cancel_settle()
-            self._maybe_judge(handed_over=True)
+            log.info("the line was still growing at the first audio; too late to judge, heard")
 
     def _maybe_judge(self, *, handed_over: bool) -> None:
         """Ask the addressee judge about the current line when it opens with one word and a
@@ -809,7 +813,7 @@ class GeminiLiveConversation:
                     await self._close_heard_line()
                     return
                 if not self._speaking:
-                    self._judge_unsettled_line()  # Google's hand-over: the line as it stands
+                    self._skip_unsettled_line()  # too late to ask about the line as it stands
                 if not self._speaking and await self._judged_for_someone_else():
                     log.info("the judge found the line for someone else; the answer is dropped")
                     self._drop(lifts_on_call=True)

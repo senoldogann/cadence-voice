@@ -329,10 +329,11 @@ async def answer(conversation: GeminiLiveConversation) -> None:
     await conversation._handle({"serverContent": {"modelTurn": {"parts": [audio()]}}})
 
 
-async def test_a_line_the_judge_finds_for_someone_else_gets_no_answer() -> None:
+async def test_a_line_the_judge_finds_for_someone_else_gets_no_answer(quick_settle: float) -> None:
     judge = FakeJudge("other")
     conversation, page = with_judge(judge)
     await say(conversation, NAME_CALL)
+    await asyncio.sleep(quick_settle)  # the line stands still: asked
     await answer(conversation)
     assert page.audio == 0
     assert judge.asked == [([], NAME_CALL)]
@@ -356,9 +357,13 @@ async def test_a_line_the_judge_finds_for_the_assistant_is_answered() -> None:
 @pytest.mark.parametrize(
     "judge", [FakeJudge("other", delay_s=1.0), FakeJudge(None), FakeJudge("other", error=True)]
 )
-async def test_a_late_failed_or_empty_verdict_never_drops(judge: FakeJudge) -> None:
+async def test_a_late_failed_or_empty_verdict_never_drops(
+    judge: FakeJudge, quick_settle: float
+) -> None:
     conversation, page = with_judge(judge)
     await say(conversation, NAME_CALL)
+    await asyncio.sleep(quick_settle)  # the line stands still: asked
+    assert conversation._judgement is not None
     loop = asyncio.get_running_loop()
     began = loop.time()
     await answer(conversation)
@@ -369,10 +374,14 @@ async def test_a_late_failed_or_empty_verdict_never_drops(judge: FakeJudge) -> N
     assert not conversation._judging
 
 
-async def test_a_verdict_given_before_the_first_audio_is_waited_for_briefly() -> None:
-    judge = FakeJudge("other", delay_s=0.05)  # in within the hold
+async def test_a_verdict_given_before_the_first_audio_is_waited_for_briefly(
+    quick_settle: float,
+) -> None:
+    judge = FakeJudge("other", delay_s=0.1)  # asked when the line stood still, in within the hold
     conversation, page = with_judge(judge)
     await say(conversation, NAME_CALL)
+    await asyncio.sleep(quick_settle)
+    assert len(judge.asked) == 1
     await answer(conversation)
     assert page.audio == 0
     await conversation.aclose()
@@ -401,18 +410,24 @@ async def test_googles_turn_taking_asks_once_the_line_stands_still() -> None:
     await conversation.aclose()
 
 
-async def test_googles_turn_taking_asks_at_the_first_audio_if_the_line_grew() -> None:
-    judge = FakeJudge("other")
+async def test_googles_turn_taking_neither_asks_nor_holds_at_the_first_audio() -> None:
+    # a judge as slow as measured (0.6 s): a request sent at the first audio could never be in
+    # time, so none is sent and the audio is not held for it
+    judge = FakeJudge("other", delay_s=0.6)
     conversation, page = with_judge(judge)
     for piece in [" Emir,", " gel bak, sen de", " makarna", " ister", " misin?"]:
         await say(conversation, piece)
     await asyncio.sleep(0)
     assert judge.asked == []
+    loop = asyncio.get_running_loop()
+    began = loop.time()
     await answer(conversation)  # Google's hand-over, before the line stood still
-    assert [line for _, line in judge.asked] == [NAME_CALL]
-    assert page.audio == 0
+    held = loop.time() - began
+    assert judge.asked == []
+    assert held < 0.05
+    assert page.audio > 0  # answered, as with no judge
     await asyncio.sleep(gemini_live.JUDGE_SETTLE_MS / 1000 + 0.1)
-    assert len(judge.asked) == 1  # the wait was called off, no second request
+    assert judge.asked == []  # the wait was called off, no request after it either
     await conversation.aclose()
 
 
@@ -716,7 +731,7 @@ async def test_the_voice_agent_has_no_judge_by_default(monkeypatch: pytest.Monke
     monkeypatch.delenv("CADENCE_ADDRESSEE_JUDGE", raising=False)
     page = Page()
     default = VoiceAgent(voice_en.COPY, api_key="test-key", smart_turn=False)
-    assert default.addressee_judge is False
+    assert default.addressee_judge is None  # None: the environment decides, and unset is off
     assert default.conversation(page.send_bytes, page.send_text)._addressee is None
     await default.aclose()
     monkeypatch.setenv("CADENCE_ADDRESSEE_JUDGE", "off")
@@ -742,3 +757,20 @@ async def test_the_voice_agent_makes_one_judge_when_turned_on_and_closes_it(
     by_env = VoiceAgent(voice_en.COPY, api_key="test-key", smart_turn=False)
     assert by_env.conversation(page.send_bytes, page.send_text)._addressee is not None
     await by_env.aclose()
+
+
+@pytest.mark.parametrize(
+    ("env", "choice", "judged"),
+    [("on", False, False), ("on", None, True), ("off", True, True), ("off", None, False)],
+)
+async def test_an_explicit_addressee_judge_choice_wins_over_the_environment(
+    monkeypatch: pytest.MonkeyPatch, env: str, choice: bool | None, judged: bool
+) -> None:
+    from cadence.voice import VoiceAgent
+
+    monkeypatch.setenv("CADENCE_ADDRESSEE_JUDGE", env)
+    agent = VoiceAgent(voice_en.COPY, api_key="test-key", smart_turn=False, addressee_judge=choice)
+    page = Page()
+    made = agent.conversation(page.send_bytes, page.send_text)._addressee
+    assert isinstance(made, GeminiAddresseeJudge) is judged
+    await agent.aclose()
