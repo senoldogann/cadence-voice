@@ -3,8 +3,14 @@
 Binary frames carry audio, text frames carry JSON control messages.
 
 client -> server
+    text                  only when the server was given ``authenticate``: the first frame, before
+                          hello and before any audio. The server consumes it (a one-time ticket;
+                          it must not travel in the URL) and closes with 1008 unless the check
+                          accepts. It is not audio and not a control message. Without that check
+                          there is no such frame.
     binary                raw microphone audio: 16 kHz mono signed 16-bit little endian, any size
-    {"type": "hello"}     first message; the server answers with its own hello
+    {"type": "hello"}     the client's hello, after the ticket when there is one; the server
+                          answers with its own hello
     /ws?voice=NAME        the voice the page picked (servers that offer a choice read it)
     {"type": "played", "id": n, "ms": m}   how much of speech ``n`` the speaker has played so far
 

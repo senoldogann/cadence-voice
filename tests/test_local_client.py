@@ -18,7 +18,7 @@ CLIENT = Path(__file__).parents[1] / "src" / "cadence" / "local" / "static" / "c
 
 BROWSER = r"""
 const fs = require('fs');
-const seen = { contexts: [], sockets: [], tracksStopped: 0, closes: 0, micRequests: 0 };
+const seen = { contexts: [], sockets: [], worklets: [], tracksStopped: 0, closes: 0, micRequests: 0 };
 let micAnswers = [];  // per getUserMedia call: 'deny', 'allow', or a function that settles it later
 globalThis.document = { currentScript: { src: 'http://host/voice/static/cadence-voice.js' } };
 globalThis.location = { href: 'http://host/voice/' };
@@ -31,11 +31,13 @@ globalThis.AudioContext = class {
   createMediaStreamSource() { return node(); }
   close() { this.closed = true; }
 };
-globalThis.AudioWorkletNode = class { constructor() { Object.assign(this, node()); } };
+globalThis.AudioWorkletNode = class {
+  constructor(_ctx, name) { Object.assign(this, node()); this.name = name; seen.worklets.push(this); }
+};
 globalThis.WebSocket = class {
   constructor(url) { this.url = url; this.readyState = 0; this.sent = []; seen.sockets.push(this);
     setTimeout(() => { this.readyState = 1; this.onopen && this.onopen(); }, 0); }
-  send(data) { this.sent.push(data); }
+  send(data) { this.sent.push(typeof data === 'string' ? data : 'binary:' + (data.byteLength || 0)); }
   close() { if (this.readyState === 3) return; this.readyState = 3; this.onclose && this.onclose(); }
 };
 const stream = () => ({ getTracks: () => [{ stop: () => { seen.tracksStopped += 1; } }] });
@@ -103,6 +105,99 @@ const scenarios = {
     await Promise.all([voice.start(), voice.start()]);
     report({});
   },
+  async without_a_ticket_hello_is_the_first_frame() {
+    const voice = CadenceVoice({});
+    await voice.start();
+    const mic = seen.worklets.find((item) => item.name === 'mic-capture');
+    mic.port.onmessage({ data: new ArrayBuffer(640) });
+    report({ sent: seen.sockets[0].sent.slice(0, 2) });
+  },
+  async the_ticket_is_the_first_frame_and_nothing_precedes_it() {
+    let resolveTicket;
+    const voice = CadenceVoice({
+      firstMessage: () => new Promise((resolve) => { resolveTicket = resolve; }),
+    });
+    const starting = voice.start();
+    for (let i = 0; i < 20 && !resolveTicket; i++) await tick();
+    if (!resolveTicket) {
+      report({ during: ['provider was not called'], sent: seen.sockets.length ? seen.sockets[0].sent : [] });
+      return;
+    }
+    const player = seen.worklets.find((item) => item.name === 'speaker-player');
+    const reportFrame = { queued: 0, level: 0, playedMs: 0, underruns: 0, rewinds: 0, queuedMs: 0, cushionMs: 0 };
+    for (let i = 0; i < 5; i++) player.port.onmessage({ data: reportFrame });
+    const during = seen.sockets[0].sent.slice();
+    resolveTicket('ticket-1');
+    await starting;
+    const mic = seen.worklets.find((item) => item.name === 'mic-capture');
+    mic.port.onmessage({ data: new ArrayBuffer(640) });
+    report({ during, sent: seen.sockets[0].sent });
+  },
+  async a_string_ticket_is_sent_as_given() {
+    const voice = CadenceVoice({ firstMessage: 'ticket-1' });
+    await voice.start();
+    report({ first: seen.sockets[0].sent[0], second: seen.sockets[0].sent[1] });
+  },
+  async a_failing_ticket_provider_sends_nothing() {
+    const voice = CadenceVoice({ firstMessage: async () => { throw new Error('no ticket'); } });
+    const start = await settle(voice.start());
+    report({
+      start,
+      sent: seen.sockets.length ? seen.sockets[0].sent : [],
+      open: seen.sockets.filter((socket) => socket.readyState === 1).length,
+      contextsClosed: seen.contexts.filter((context) => context.closed).length,
+    });
+  },
+  async a_ticket_that_is_not_a_string_sends_nothing() {
+    const voice = CadenceVoice({ firstMessage: () => 42 });
+    const start = await settle(voice.start());
+    report({ start, sent: seen.sockets.length ? seen.sockets[0].sent : [] });
+  },
+  async the_server_closing_on_the_ticket_rejects_start() {
+    const send = globalThis.WebSocket.prototype.send;
+    globalThis.WebSocket.prototype.send = function (data) {
+      send.call(this, data);
+      if (data === 'ticket-1') this.close();
+    };
+    const voice = CadenceVoice({ firstMessage: 'ticket-1', onClose: () => { seen.closes += 1; } });
+    const start = await settle(voice.start());
+    report({ start, sent: seen.sockets[0].sent, closes: seen.closes, contextsClosed: seen.contexts.filter((context) => context.closed).length });
+  },
+  async the_server_closing_after_the_ticket_is_a_drop() {
+    const voice = CadenceVoice({ firstMessage: 'ticket-1', onClose: () => { seen.closes += 1; } });
+    await voice.start();
+    seen.sockets[0].close();
+    await tick();
+    report({ closes: seen.closes, first: seen.sockets[0].sent[0], hello: seen.sockets[0].sent[1] });
+  },
+  async stop_while_the_ticket_is_pending_sends_nothing() {
+    let resolveTicket;
+    const voice = CadenceVoice({
+      firstMessage: () => new Promise((resolve) => { resolveTicket = resolve; }),
+      onClose: () => { seen.closes += 1; },
+    });
+    const started = settle(voice.start());
+    for (let i = 0; i < 20 && !resolveTicket; i++) await tick();
+    if (!resolveTicket) {
+      report({ start: 'provider was not called', sent: seen.sockets.length ? seen.sockets[0].sent : [], closes: seen.closes, open: 1 });
+      return;
+    }
+    voice.stop();
+    resolveTicket('late');
+    report({
+      start: await started,
+      sent: seen.sockets[0].sent,
+      closes: seen.closes,
+      open: seen.sockets.filter((socket) => socket.readyState === 1).length,
+    });
+  },
+  async each_socket_sends_its_own_ticket_first() {
+    let n = 0;
+    const voice = CadenceVoice({ firstMessage: () => 't' + (++n) });
+    await voice.start();
+    await voice.setVoice('Kore');
+    report({ first: seen.sockets[0].sent.slice(0, 2), second: seen.sockets[1].sent.slice(0, 2) });
+  },
 };
 scenarios[process.argv[process.argv.length - 1]]().catch((error) => { console.log(JSON.stringify({ crash: String(error) })); });
 """
@@ -166,3 +261,75 @@ def test_a_voice_picked_while_starting_is_the_one_that_talks() -> None:
 def test_two_starts_at_once_make_one_session() -> None:
     seen = play("two_starts_share_one_session")
     assert (seen["contexts"], seen["micRequests"], len(seen["sockets"])) == (1, 1, 1)
+
+
+@needs_node
+def test_without_a_ticket_hello_is_still_the_first_frame() -> None:
+    seen = play("without_a_ticket_hello_is_the_first_frame")
+    assert seen["sent"] == ['{"type":"hello"}', "binary:640"]
+
+
+@needs_node
+def test_the_ticket_goes_out_first_and_no_audio_precedes_it() -> None:
+    seen = play("the_ticket_is_the_first_frame_and_nothing_precedes_it")
+    assert seen["during"] == []  # player reports while the ticket is pending send nothing
+    assert seen["sent"][0] == "ticket-1"
+    assert seen["sent"][1] == '{"type":"hello"}'
+    assert seen["sent"][2] == "binary:640"
+    assert "binary:" not in "".join(seen["sent"][:2])
+
+
+@needs_node
+def test_a_string_ticket_is_sent_unchanged() -> None:
+    seen = play("a_string_ticket_is_sent_as_given")
+    assert seen["first"] == "ticket-1"
+    assert seen["second"] == '{"type":"hello"}'
+
+
+@needs_node
+def test_a_failing_ticket_provider_sends_nothing_and_start_fails() -> None:
+    seen = play("a_failing_ticket_provider_sends_nothing")
+    assert seen["start"] == "error: no ticket"
+    assert seen["sent"] == []
+    assert seen["open"] == 0
+    assert seen["contextsClosed"] == 1
+
+
+@needs_node
+def test_a_non_string_ticket_sends_nothing() -> None:
+    seen = play("a_ticket_that_is_not_a_string_sends_nothing")
+    assert seen["start"] == "error: firstMessage must return a string"
+    assert seen["sent"] == []
+
+
+@needs_node
+def test_the_server_closing_on_the_ticket_rejects_start_cleanly() -> None:
+    seen = play("the_server_closing_on_the_ticket_rejects_start")
+    assert seen["start"] == "error: the voice server closed the session"
+    assert seen["sent"] == ["ticket-1"]  # hello and audio never follow a refused ticket
+    assert seen["closes"] == 0  # the session was never up: start() rejects, onClose does not fire
+    assert seen["contextsClosed"] == 1
+
+
+@needs_node
+def test_the_server_closing_after_the_ticket_reports_a_drop() -> None:
+    seen = play("the_server_closing_after_the_ticket_is_a_drop")
+    assert seen["first"] == "ticket-1"
+    assert seen["hello"] == '{"type":"hello"}'
+    assert seen["closes"] == 1
+
+
+@needs_node
+def test_stop_while_the_ticket_is_pending_sends_nothing() -> None:
+    seen = play("stop_while_the_ticket_is_pending_sends_nothing")
+    assert seen["start"] == "error: stopped"
+    assert seen["sent"] == []
+    assert seen["closes"] == 0
+    assert seen["open"] == 0
+
+
+@needs_node
+def test_each_new_socket_sends_its_own_ticket_first() -> None:
+    seen = play("each_socket_sends_its_own_ticket_first")
+    assert seen["first"] == ["t1", '{"type":"hello"}']
+    assert seen["second"] == ["t2", '{"type":"hello"}']
