@@ -65,6 +65,47 @@ The script finds its socket next to itself (`/voice/static/…` → `/voice/ws`)
 
 A working example, a web shop that looks orders up, is in [`examples/embed/`](../examples/embed/): `uv run python examples/embed/app.py`, then open http://127.0.0.1:8790.
 
+## A ticket in the first frame
+
+`authorize` runs on the HTTP request, before the upgrade. A secret that must not show up in a proxy log, a history entry or a diagnostic (a one-time session ticket) does not belong in the URL. Put it in the socket's first text frame instead. Without `authenticate` and without `firstMessage`, nothing here changes.
+
+Dot (`POST /api/voice/sessions`) hands the page a ticket of 32 random bytes, good for one connection and 30 seconds, and keeps only its hash. The page sends that ticket as the first WebSocket frame. The daemon compares it in constant time and only then starts Cadence. The ticket is never a query parameter.
+
+```javascript
+const voice = CadenceVoice({
+  url: `ws://${location.host}/api/voice/live`, // the ticket must never be a query parameter
+  firstMessage: async () => {
+    const issued = await fetch("/api/voice/sessions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ thread_id: threadId }),
+    }).then((response) => response.json());
+    return issued.ticket; // a new socket (setVoice) asks again; a one-time ticket has to be fresh
+  },
+});
+button.onclick = () => voice.start();
+```
+
+`firstMessage` is sent immediately after `open`, before the client's `hello` and before any microphone frame. Audio cannot go out while the function is still running. If it throws, or returns anything but a string, `start()` rejects and nothing is sent. If the server closes before the session is up, `start()` rejects with `the voice server closed the session` (`onClose` does not fire). A close after the session is up is `onClose`, as before. `stop()` during the wait sends nothing.
+
+```python
+import hashlib
+import hmac
+
+
+async def authenticate(first_message: str) -> bool:
+    # only True accepts; False or an exception closes the socket with 1008
+    digest = hashlib.sha256(first_message.encode()).digest()
+    return hmac.compare_digest(digest, expected_hash)
+
+
+VoiceAgent(copy, work=work, authenticate=authenticate).run()  # auth_timeout=5 (seconds) by default
+```
+
+The check runs after the upgrade and before the session exists. The first frame is consumed by it: it is not audio and it is not a control message (a ticket that happens to be JSON `say` does not speak). A binary frame, no frame within `auth_timeout` (5 seconds), a return other than `True`, or a raised error closes with 1008 and does not start the pipeline. A client that disconnects before the frame arrives does not start it either. The frame is not logged and not written into the close reason. Bound the size in your own check (Dot uses 256 bytes) and compare in constant time. `authenticate` may be sync or async; the timeout covers waiting for the frame, not your check.
+
+On a transport of your own, do the same before `conversation()`: read one text frame, call your check, and do not pass that frame to `feed_mic` or `handle_control`. On an aiohttp socket, `authenticate_connection(ws, authenticate)` from `cadence.local.server` is that step (it closes with 1008 and returns `False` when the check does not accept).
+
 ## Your work handler
 
 ```python
@@ -110,10 +151,12 @@ VoiceAgent(copy, work=work, voices=("Kore", "Charon"), voice="Kore")
 | `smart_turn` | `True` | Smart Turn decides when the user is done; `False` leaves it to Google |
 | `api_key` | `GEMINI_API_KEY` | the Gemini key |
 | `allowed_origins` | `()` | exact origins of other sites that may connect and load the client |
-| `authorize` | `None` | your own check of each session request |
+| `authorize` | `None` | your own check of each session request, before the upgrade |
+| `authenticate` | `None` | opt-in: check of the socket's first text frame; only `True` starts a session, anything else closes with 1008. Unset, the first frame is handled as it is today |
+| `auth_timeout` | `5` | seconds to wait for that frame |
 | `addressee_judge` | `None` | opt-in: a Google text model judges whom a "Name, ..." line is for and drops the answer to side talk; sends those lines and the last 4 lines as text. `None` reads `CADENCE_ADDRESSEE_JUDGE` (off unless `on`); an explicit `True` or `False` wins over the environment |
 
-For a transport of your own (not aiohttp), `await agent.load()` once (Smart Turn), then `agent.conversation(send_bytes, send_text, voice)` returns one session: feed it the page's frames with `feed_mic` and its control messages with `handle_control` from `cadence.local.server`.
+For a transport of your own (not aiohttp), `await agent.load()` once (Smart Turn), then `agent.conversation(send_bytes, send_text, voice)` returns one session: feed it the page's frames with `feed_mic` and its control messages with `handle_control` from `cadence.local.server`. When the first frame is a ticket, accept it before `conversation()` (see above); that frame is not a microphone frame and not a control message.
 
 ## Listening sounds per language
 

@@ -7,7 +7,7 @@ import importlib.util
 from pathlib import Path
 
 import pytest
-from aiohttp import web
+from aiohttp import WSMsgType, web
 from aiohttp.test_utils import TestClient, TestServer
 
 import cadence
@@ -191,6 +191,26 @@ async def test_the_embed_example_wires_a_shop_into_the_voice() -> None:
     assert lines == ["looking the order up"]
     assert example.COPY.tool_name == "ask_shop"
     assert example.COPY.language_code == "en-US"
+
+
+async def test_voice_agent_asks_for_a_ticket_before_it_starts_a_session() -> None:
+    """The hook is the server's: a wrong or missing ticket closes with 1008, and no session
+    starts (that would open Gemini)."""
+
+    async def authenticate(message: str) -> bool:
+        return message == "good"
+
+    agent = VoiceAgent(voice_en.COPY, smart_turn=False, authenticate=authenticate, auth_timeout=0.2)
+    async with TestClient(TestServer(agent.app())) as http:
+        async with http.ws_connect("/ws") as ws:
+            await ws.send_str("nope")
+            refused = await ws.receive(timeout=1)
+            assert refused.type == WSMsgType.CLOSE
+            assert refused.data == 1008
+        async with http.ws_connect("/ws") as ws:
+            missing = await ws.receive(timeout=1)  # nothing arrives within auth_timeout
+            assert missing.type == WSMsgType.CLOSE
+            assert missing.data == 1008
 
 
 async def test_mounted_under_a_prefix_the_page_and_its_client_are_served() -> None:

@@ -38,7 +38,7 @@ from .local.gemini_live import (
     WorkHandler,
     load_turn_judge,
 )
-from .local.server import Authorize, build_app
+from .local.server import AUTH_TIMEOUT_S, Authenticate, Authorize, build_app
 from .locales.live import LiveCopy
 
 log = logging.getLogger("cadence.voice")
@@ -81,8 +81,11 @@ class VoiceAgent:
     or your own ``LiveCopy``). ``work`` gets the tasks the model cannot do by talking (None: talk
     only). ``voices`` are the voices a page may ask for, ``voice`` the default. ``api_key``
     overrides ``GEMINI_API_KEY``. ``allowed_origins`` lists the exact origins of other sites whose
-    pages may connect and load the client (``("https://app.example.com",)``). ``authorize`` is your
-    own check of each session request (a login cookie, a token), sync or async.
+    pages may connect and load the client (``("https://app.example.com",)``). ``authorize`` is
+    your own check of each session request (a login cookie, a token), sync or async.
+    ``authenticate`` checks the socket's first text frame (a one-time ticket that must not travel
+    in the URL), sync or async; only ``True`` accepts. Anything else closes with 1008 before a
+    session exists. ``auth_timeout`` is how long that frame may take to arrive.
     ``addressee_judge=True`` (opt-in, off by default) asks a fast text model whom a line opening
     with "Name," is for, and drops the answer to one said to someone else in the room; it needs
     an ``addressee_prompt`` in the copy and a key. When on, those lines and the last 4 lines of
@@ -100,6 +103,8 @@ class VoiceAgent:
     api_key: str | None = None
     allowed_origins: Iterable[str] = ()
     authorize: Authorize | None = None
+    authenticate: Authenticate | None = None
+    auth_timeout: float = AUTH_TIMEOUT_S
     addressee_judge: bool | None = None
     _judge: turn_end.Judge | None = field(default=None, init=False, repr=False)
     _addressee: addressee.GeminiAddresseeJudge | None = field(default=None, init=False, repr=False)
@@ -174,6 +179,8 @@ class VoiceAgent:
             test_controls=test_controls,
             allowed_origins=self.allowed_origins,
             authorize=self.authorize,
+            authenticate=self.authenticate,
+            auth_timeout=self.auth_timeout,
         )
         app.on_startup.append(load)
         app.on_cleanup.append(close)

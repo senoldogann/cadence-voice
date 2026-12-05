@@ -9,10 +9,16 @@
 //              (a server mounted at /voice/ serves the script at /voice/static/, the socket at /voice/ws)
 //   voice      a voice the server offers (VoiceAgent.voices), '' for the server's default
 //   muted      play nothing (benchmarks)
+//   firstMessage  a string, or a function returning a string (sync or async): the first text
+//              frame, sent right after open, before hello and before any audio. A one-time
+//              ticket should be a function, because setVoice() opens a new socket and asks
+//              again. A throw rejects start() and sends nothing. Leave it unset and the first
+//              frame is hello, as before. The ticket must never go in the URL.
 //   onState(state)                 'listening', 'thinking', 'speaking', ... as the server says
 //   onCaption(who, text, final)    who is 'user' or 'agent'; a line grows until final
 //   onLevel(level)                 the speaker level 0..1, every 100 ms (a meter, a mouth)
-//   onClose()                      the server closed the session (not on stop() or setVoice())
+//   onClose()                      the server closed a session that was up (not on stop() or
+//                                  setVoice(); a close before that rejects start())
 // Methods: start(), setVoice(name), stop().
 //
 // Echo filter and barge-in. Without headphones the agent's own voice comes back into the
@@ -122,6 +128,7 @@ function CadenceVoice(options = {}) {
   // meanwhile, or a new start) releases what it got instead of using it.
   let run = 0, starting = null;
   let ws, ctx, player, stream, speechId;
+  let pending; // a socket whose first frame is not sent yet; stop() closes it so it cannot leak
   let playerBusy, held, holdTimer, floor, coupling, gateOpen, lastPlayAt, ownTurns;
   let spoken; // [time, speaker level] over the last 300 ms
   // The client's own sounds (listening and work clips) are not the agent speaking: the server
@@ -286,6 +293,15 @@ function CadenceVoice(options = {}) {
     ctx.createMediaStreamSource(stream).connect(mic).connect(silent).connect(ctx.destination);
   }
 
+  // The host's first frame, or null when the option is unset (the first frame stays hello).
+  async function openingText() {
+    const source = options.firstMessage;
+    if (source == null) return null;
+    const value = typeof source === 'function' ? await source() : source;
+    if (typeof value !== 'string') throw new Error('firstMessage must return a string');
+    return value;
+  }
+
   // One WebSocket per voice. Switching the voice opens a new one (a new model session in that
   // voice); the sound card and the microphone stay as they are.
   async function connect() {
@@ -294,12 +310,28 @@ function CadenceVoice(options = {}) {
     if (voice) url.searchParams.set('voice', voice);
     const socket = new WebSocket(url.href);
     socket.binaryType = 'arraybuffer';
-    await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = () => reject(new Error('the voice server did not answer')); });
-    if (mine !== run) { socket.close(); throw new Error('stopped'); }
-    socket.onclose = () => {
-      if (socket !== ws) return; // replaced on purpose by a voice switch, or stop()
-      on('onClose');
-    };
+    pending = socket; // published as `ws` only after the ticket, so no audio frame can precede it
+    let dropped = false;
+    try {
+      await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = () => reject(new Error('the voice server did not answer')); });
+      if (mine !== run) throw new Error('stopped');
+      // A close before the socket is the live session rejects start(); it is not onClose.
+      socket.onclose = () => {
+        dropped = true;
+        if (socket !== ws) return; // replaced on purpose by a voice switch, or stop()
+        on('onClose');
+      };
+      const ticket = await openingText();
+      if (mine !== run) throw new Error('stopped');
+      if (dropped || socket.readyState !== 1) throw new Error('the voice server closed the session');
+      if (ticket !== null) socket.send(ticket);
+      if (dropped || socket.readyState !== 1) throw new Error('the voice server closed the session');
+    } catch (error) {
+      if (pending === socket) pending = null;
+      if (socket.readyState === 1) socket.close();
+      throw error;
+    }
+    pending = null;
     socket.onmessage = (event) => {
       if (socket !== ws) return;
       if (event.data instanceof ArrayBuffer) {
@@ -341,9 +373,10 @@ function CadenceVoice(options = {}) {
   }
 
   function release() {
-    const socket = ws, audio = ctx, mic = stream;
-    ws = ctx = player = stream = undefined;
+    const socket = ws, opening = pending, audio = ctx, mic = stream;
+    ws = pending = ctx = player = stream = undefined;
     if (socket) socket.close(); // its onclose sees ws changed: no onClose for our own stop
+    if (opening && opening !== socket) opening.close();
     if (mic) mic.getTracks().forEach((track) => track.stop());
     if (audio) audio.close();
     reset();

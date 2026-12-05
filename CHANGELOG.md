@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Opt-in ticket on the socket's first frame (docs/INTEGRATION.md). The ticket must never go in the URL.
+
+- `VoiceAgent(..., authenticate=...)` and `build_app(..., authenticate=...)` read one text frame before creating a session (`auth_timeout`, 5 seconds). Only `True` accepts. A missing frame, a binary frame, any other return or a raised error closes with 1008 and the pipeline does not start; that frame is never audio and never a control message, and it is not logged. Unset, the server behaves as before. `authenticate_connection` is the same step for an aiohttp socket you read yourself.
+- `CadenceVoice({ firstMessage })` sends that frame (a string, or a sync or async function) right after `open`, before `hello` and before any audio. A throw, a non-string, or a server close before the session is up rejects `start()` and sends nothing further; a close after the session is up is `onClose`, as before. A one-time ticket should be a function, since `setVoice()` opens a new socket and asks again. Unset, the first frame is `hello`, as before.
+
 A benchmark for "feels human", and a demo in one command.
 
 - `cadence-bench` (`make bench`, `make bench-quick`): fixed scenes (`src/cadence/bench/scenes_v1.json`, Turkish and English) replayed through a live Gemini Live session with Cadence on and with the same model bare; false cut-ins on ESC-50 noises, cut-ins at 0.6 / 1.0 s pauses, barge-in duck, resume after "evet", side talk, dead air during an 8 s tool, reply first audio and listening sound, each p50/p95 or k of n and marked measured or simulated. Writes `bench/results/<date>-<model>.json` and a Markdown scorecard with the sessions and minutes used. `tools/bench_video.py` makes the 60 s off/on video from its recordings.
