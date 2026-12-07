@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+A noise as Dot starts answering no longer cuts the answer (own turns, 2026-12-07). Within 2 s of a hand-over (`GOES_ON_S`) any sound under Dot's audible answer reopened the turn at once, and Google dropped the answer: on a phone a buzz or a rest of Dot's own voice the echo cancellation let through did that to almost every answer (4 times in one 45 s call). Now a voice under Dot's answer is weighed the same way at any time (`YIELD_CONFIRM_MS` / `YIELD_DISMISS_MS`), also when the gate stayed open over the hand-over; a sentence that really goes on is confirmed after 600 ms and reopens the same turn with all of it, the early answer dropped up to its turnComplete as before. Before Dot is audible a reopen is still immediate.
+
 Opt-in ticket on the socket's first frame (docs/INTEGRATION.md). The ticket must never go in the URL.
 
 - `VoiceAgent(..., authenticate=...)` and `build_app(..., authenticate=...)` read one text frame before creating a session (`auth_timeout`, 5 seconds). Only `True` accepts. A missing frame, a binary frame, any other return or a raised error closes with 1008 and the pipeline does not start; that frame is never audio and never a control message, and it is not logged. Unset, the server behaves as before. `authenticate_connection` is the same step for an aiohttp socket you read yourself.

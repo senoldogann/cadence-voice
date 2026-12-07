@@ -234,6 +234,43 @@ async def test_a_turn_long_after_the_hand_over_starts_afresh(monkeypatch: Any) -
     assert heard[1] < heard[0]  # a new turn: the old sentence is not judged again
 
 
+async def answered_then(scores: list[float], page: Page) -> tuple[list[str], FakeWs]:
+    """A finished sentence is handed over, Dot starts to answer at once, then ``scores`` come
+    in within GOES_ON_S of the hand-over (one 32 ms window each)."""
+    first = [0.9] * 6 + [0.1] * 11
+    feed = iter(first + scores)
+    gate = SpeechGate(lambda _: next(feed))
+    conversation = GeminiLiveConversation(
+        page.send_bytes, page.send_text, speech_gate=gate, turn_judge=lambda _: 0.97
+    )
+    ws = FakeWs()
+    conversation._ws = ws
+    for index in range(len(first)):
+        await conversation.feed_mic(window(index))
+    conversation._speaking = True  # Google's answer is playing
+    for index in range(len(first), len(first) + len(scores)):
+        await conversation.feed_mic(window(index))
+    return realtime(ws), ws
+
+
+async def test_a_noise_as_dot_starts_answering_does_not_cut_the_answer() -> None:
+    # 2026-12-07, Dot Next: a buzz ~0.6 s after the hand-over, while Dot already spoke, reopened
+    # the turn at once and Google dropped every answer
+    page = Page()
+    kinds, _ = await answered_then([0.95] * 9 + [0.1] * 12, page)
+    assert turn_messages(kinds) == ["activityStart", "activityEnd"]  # no second turn
+    assert "resume:" in page.events
+    assert "stop:" not in page.events
+
+
+async def test_a_sentence_that_goes_on_under_dots_answer_reopens_the_same_turn() -> None:
+    page = Page()
+    windows = gemini_live.YIELD_CONFIRM_MS // 32 + 1
+    kinds, _ = await answered_then([0.95] * (6 + windows) + [0.1] * 11, page)
+    assert turn_messages(kinds) == ["activityStart", "activityEnd"] * 2
+    assert "stop:" in page.events  # the early answer is dropped for the whole sentence
+
+
 async def test_an_unfinished_sentence_keeps_the_turn_open() -> None:
     kinds, _ = await run(0.1, [0.9] * 6 + [0.1] * 20)  # ~640 ms of quiet
     assert turn_messages(kinds) == ["activityStart"]
@@ -369,8 +406,10 @@ async def test_after_a_cut_over_the_end_of_an_answer_the_next_answer_is_heard() 
 
 
 async def test_going_on_right_after_the_hand_over_reopens_the_turn_at_once() -> None:
-    # the user paused, Smart Turn handed over, Dot began: the user was not done
-    feed = iter([0.95] * 6)
+    # the user paused, Smart Turn handed over, Dot began: the user was not done (a voice held
+    # past YIELD_CONFIRM_MS: a shorter sound there is weighed first, see the noise test above)
+    voiced = 6 + gemini_live.YIELD_CONFIRM_MS // 32 + 1
+    feed = iter([0.95] * voiced)
     page = Page()
     conversation = GeminiLiveConversation(
         page.send_bytes,
@@ -382,7 +421,7 @@ async def test_going_on_right_after_the_hand_over_reopens_the_turn_at_once() -> 
     conversation._ws = ws
     conversation._speaking = True
     conversation._handed_over_at = time.monotonic()
-    for index in range(6):
+    for index in range(voiced):
         await conversation.feed_mic(window(index))
     assert "activityStart" in realtime(ws)
     assert "resume:" not in page.events
