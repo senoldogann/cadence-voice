@@ -250,6 +250,9 @@ class GeminiLiveConversation:
         self._first_message_ms: float | None = None  # hand-over to Google's first message after it
         self._contest_ms: int | None = None  # ms since a voice came in under Dot's, undecided
         self._contest_audio: list[bytes] = []  # what that voice said, for Google if it is a turn
+        # the voice under Dot's came within GOES_ON_S of a hand-over: if it is a turn, it is the
+        # same sentence going on (the turn reopens), not a new one
+        self._contest_goes_on = False
         self._page_busy_at = -1e9  # monotonic time the page last reported Dot's voice playing
         self._send_bytes = send_bytes
         self._send_text = send_text
@@ -416,25 +419,33 @@ class GeminiLiveConversation:
             # whatever Google still sends of the answer that was cut; if it had already sent it
             # all (the page was playing the end), it sends no `interrupted` and the next audio
             # is the new answer
-            self._muted = self._speaking
-            await self._end_speech()
-            # a new line: what Google transcribed of the old one (it can come late, while Dot
-            # answered it) never joins it, nor does a verdict on it
-            await self._close_heard_line()
-            turn.start([])
+            if self._contest_goes_on:
+                # the sentence went on after a pause: Smart Turn hears all of it, not half; the
+                # answer to its first half is dropped up to its turnComplete, as on a reopen
+                log.info("the user went on after the turn was handed over; it opens again")
+                if self._speaking:
+                    self._drop()
+                else:  # the page played the end of an answer Google had finished sending
+                    self._muted = self._drop_answer = self._drop_lifts_on_call = False
+                await self._end_speech()
+            else:
+                self._muted = self._speaking
+                await self._end_speech()
+                # a new line: what Google transcribed of the old one (it can come late, while Dot
+                # answered it) never joins it, nor does a verdict on it
+                await self._close_heard_line()
+                turn.start([])
             self._held.clear()
             self._turn_open = True
             await self._realtime({"activityStart": {}})
             await self._tell_what_was_heard()
-        elif (
-            not self._turn_open
-            and gated.opened
-            and self._dot_audible()
-            and time.monotonic() - self._handed_over_at >= GOES_ON_S
-        ):
-            # (sooner after a hand-over the user is going on with the same sentence: Dot's
-            # answer came too early, and the turn reopens at once as before)
+        elif not self._turn_open and gated.opened and self._dot_audible():
+            # Also within GOES_ON_S of a hand-over: a noise as Dot starts answering (a buzz, the
+            # rest of Dot's own voice the phone's echo cancellation let through) cut every answer
+            # when any sound there reopened the turn at once (2026-12-07, Dot Next). A sentence
+            # that really goes on holds YIELD_CONFIRM_MS and reopens the same turn, all of it.
             self._contest_ms, self._contest_audio = 0, list(audio)
+            self._contest_goes_on = time.monotonic() - self._handed_over_at < GOES_ON_S
             return
         if not self._turn_open and self._gate.open and not gated.opened:
             # the gate is still open after a hand-over: hold the last windows, so a voice that
@@ -446,6 +457,14 @@ class GeminiLiveConversation:
             and gated.quiet_ms == 0
             and self._gate.voiced(dot_speaking=self._speaking)
         )
+        if not self._turn_open and went_on and self._dot_audible():
+            # the gate stayed open over the hand-over and a sound comes back under Dot's answer:
+            # it is weighed like a voice that opens the gate under Dot's (the held windows are
+            # its start), so a noise does not cut the answer either
+            self._contest_ms, self._contest_audio = 0, list(self._held)
+            self._contest_goes_on = time.monotonic() - self._handed_over_at < GOES_ON_S
+            self._held.clear()
+            return
         if not self._turn_open and (gated.opened or went_on):
             reopened = time.monotonic() - self._handed_over_at < GOES_ON_S
             if reopened:
