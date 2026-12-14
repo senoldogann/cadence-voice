@@ -1,6 +1,7 @@
 """The MLX brain's cache bookkeeping, with a fake engine: no model, no GPU."""
 
 import asyncio
+import threading
 from collections.abc import Iterator
 
 from cadence.local.mlx_brain import MlxBrain
@@ -14,6 +15,7 @@ class FakeEngine:
         self.replies = list(replies)
         self.trimmable = trimmable
         self.cache: list[int] = []
+        self.decoding = threading.Event()
         self.fed: list[int] = []  # how many prompt tokens each stream() call was given
         self.loaded = 0
 
@@ -41,6 +43,7 @@ class FakeEngine:
 
     def stream(self, ids: list[int], max_tokens: int) -> Iterator[tuple[str, int]]:
         self.fed.append(len(ids))
+        self.decoding.set()
         self.cache.extend(ids)
         reply = self.replies.pop(0) if self.replies else "Tamam."
         for index, char in enumerate(reply[:max_tokens]):
@@ -148,3 +151,53 @@ async def test_a_long_conversation_is_cut_back_and_re_read_between_turns() -> No
     # the turn right after a compaction reads only its own tokens, not the kept history
     assert max(engine.fed[1:]) < 100
     await brain.aclose()
+
+
+async def test_a_discarded_draft_is_never_added_to_conversation_history() -> None:
+    engine = FakeEngine(["A draft.", "A real reply."])
+    brain = MlxBrain(engine)
+    draft = brain.reply_when_ready("A partial question", [], asyncio.Event())
+    pending = asyncio.create_task(anext(draft))
+    try:
+        assert await asyncio.to_thread(engine.decoding.wait, 2)
+        assert not pending.done()
+        pending.cancel()
+        await asyncio.gather(pending, return_exceptions=True)
+        assert brain._history == []
+        assert await collect(brain, "The next question") == ["A real reply."]
+        assert len(brain._history) == 2
+    finally:
+        await brain.aclose()
+
+
+async def test_exact_durations_keep_context_and_leave_other_questions_to_the_model() -> None:
+    engine = FakeEngine(["A normal reply."])
+    brain = MlxBrain(engine)
+    try:
+        assert await collect(brain, "1 saat kaç dakikadır") == ["Altmış dakika."]
+        assert await collect(brain, "Bir haftada kaç gün var?") == ["Yedi gün."]
+        assert await collect(brain, "Dot, iki gün kaç saniye eder?") == [
+            "Yüz yetmiş iki bin sekiz yüz saniye."
+        ]
+        assert not engine.fed
+        assert brain._history[-1]["content"] == "Yüz yetmiş iki bin sekiz yüz saniye."
+        assert await collect(brain, "Bir saat kaç dakikadır diye sordu.") == ["A normal reply."]
+    finally:
+        await brain.aclose()
+
+
+async def test_a_revised_prefix_is_trimmed_without_becoming_a_turn() -> None:
+    engine = FakeEngine(["Discarded.", "The actual answer."])
+    brain = MlxBrain(engine)
+    try:
+        brain.prime("Please tell me about Monday")
+        brain.prime("Please tell me about Wednesday")
+        assert await collect(brain, "Please tell me about Tuesday") == ["The actual answer."]
+        assert len(engine.fed) == 2
+        assert engine.fed[1] < engine.fed[0]
+        assert [line["content"] for line in brain._history] == [
+            "Please tell me about Tuesday",
+            "The actual answer.",
+        ]
+    finally:
+        await brain.aclose()

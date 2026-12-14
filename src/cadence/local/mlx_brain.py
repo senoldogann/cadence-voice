@@ -18,12 +18,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import copy
 import logging
 import threading
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncGenerator, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Protocol
 
+from ..locales.duration_tr import duration_answer
 from ..locales.voice_tr import LOCAL_PERSONA
 from .sentences import PieceSplitter
 
@@ -77,8 +79,9 @@ class MlxEngine:  # pragma: no cover - needs the model and a GPU; measured, see 
         from mlx_lm.models.cache import make_prompt_cache
         from mlx_lm.sample_utils import make_sampler
 
-        loaded = load(self._repo)
-        self._model, self._tokenizer = loaded[0], loaded[1]
+        if self._model is None:
+            loaded = load(self._repo)
+            self._model, self._tokenizer = loaded[0], loaded[1]
         self._sampler = make_sampler(temp=self._temperature)
         self._cache = make_prompt_cache(self._model)
 
@@ -116,12 +119,30 @@ class MlxEngine:  # pragma: no cover - needs the model and a GPU; measured, see 
             yield response.text, int(response.token)
 
 
+class MlxRuntime:
+    """One server owns the weights and worker. Each socket gets its own sampler and KV cache."""
+
+    def __init__(self, engine: MlxEngine) -> None:
+        self._engine = engine
+        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mlx-server")
+
+    async def start(self) -> None:
+        await asyncio.get_running_loop().run_in_executor(self.pool, self._engine.load)
+
+    def new_engine(self) -> MlxEngine:
+        # The template never decodes. load() allocates a fresh cache on the worker.
+        return copy.copy(self._engine)
+
+    def close(self) -> None:
+        self.pool.shutdown(wait=False, cancel_futures=True)
+
+
 class MlxBrain:
     """``Brain`` over an ``Engine``: streams speakable pieces, keeps the conversation cached."""
 
     def __init__(
         self,
-        engine: Engine | None = None,
+        engine: Engine | MlxRuntime | None = None,
         *,
         persona: str = LOCAL_PERSONA,
         max_tokens: int = 100,
@@ -129,16 +150,24 @@ class MlxBrain:
         keep_tokens: int = KEEP_TOKENS,
         idle_compact_tokens: int = IDLE_COMPACT_TOKENS,
     ) -> None:
-        self._engine = engine or MlxEngine()
+        self._engine: Engine
+        if isinstance(engine, MlxRuntime):
+            self._engine = engine.new_engine()
+            self._pool = engine.pool
+            self._owns_pool = False
+        else:
+            self._engine = engine or MlxEngine()
+            self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mlx-brain")
+            self._owns_pool = True
         self._persona = persona
         self._max_tokens = max_tokens
         self._max_context = max_context_tokens
         self._keep_tokens = keep_tokens
         self._idle_compact = idle_compact_tokens
         self._background: set[asyncio.Task[None]] = set()
+        self._prefill: asyncio.Future[None] | None = None
         self._history: list[dict[str, str]] = []
         self._cached: list[int] = []  # the tokens the cache holds, in order
-        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mlx-brain")
         self._lock = asyncio.Lock()
         self._loaded = False
 
@@ -147,20 +176,35 @@ class MlxBrain:
     async def warm_up(self) -> None:
         """Load the model, compile its kernels and read the persona into the cache."""
         loop = asyncio.get_running_loop()
-        await loop.run_in_executor(self._pool, self._warm_up)
+        await loop.run_in_executor(self._pool, self._prime, "Merhaba")
 
     def _ensure_loaded(self) -> None:
         if not self._loaded:
             self._engine.load()
             self._loaded = True
 
-    def _warm_up(self) -> None:
+    def prime(self, partial: str) -> None:
+        """Read a prefix once while dictation continues. The worker serializes all cache use."""
+        if self._lock.locked() or self._prefill is not None:
+            return
+        loop = asyncio.get_running_loop()
+        self._prefill = loop.run_in_executor(self._pool, self._prime, partial)
+
+    def _prime(self, partial: str) -> None:
         self._ensure_loaded()
-        ids = self._engine.encode(self._messages("Merhaba"))
-        self._advance(ids, threading.Event(), 1, None)  # reads the persona; the word is dropped
+        ids = self._engine.encode(self._messages(partial))
+        if len(ids) <= self._max_context:
+            self._advance(ids, threading.Event(), 1, None)
+
+    async def _finish_prefill(self) -> None:
+        if self._prefill is not None:
+            job, self._prefill = self._prefill, None
+            await asyncio.shield(job)
 
     async def aclose(self) -> None:
-        self._pool.shutdown(wait=False, cancel_futures=True)
+        await self._finish_prefill()
+        if self._owns_pool:
+            self._pool.shutdown(wait=False, cancel_futures=True)
 
     # --- prompt and cache ----------------------------------------------------------------------
 
@@ -201,9 +245,18 @@ class MlxBrain:
 
     # --- the brain -----------------------------------------------------------------------------
 
-    async def reply(self, user_text: str, notes: list[str]) -> AsyncIterator[str]:
+    def reply(self, user_text: str, notes: list[str]) -> AsyncGenerator[str, None]:
+        ready = asyncio.Event()
+        ready.set()
+        return self.reply_when_ready(user_text, notes, ready)
+
+    async def reply_when_ready(
+        self, user_text: str, notes: list[str], committed: asyncio.Event
+    ) -> AsyncGenerator[str, None]:
+        """Decode during dictation, but never remember a discarded draft as a real turn."""
         turn = user_text if not notes else f"{user_text}\n\n(Not: {' '.join(notes)})"
         async with self._lock:
+            await self._finish_prefill()
             loop = asyncio.get_running_loop()
             queue: asyncio.Queue[object] = asyncio.Queue()
             stop = threading.Event()
@@ -215,6 +268,11 @@ class MlxBrain:
 
             def work() -> None:
                 try:
+                    if self._persona == LOCAL_PERSONA:
+                        exact = duration_answer(user_text)
+                        if exact is not None:
+                            put(exact)
+                            return
                     self._ensure_loaded()  # a reply that comes first is slow once, not broken
                     ids = self._engine.encode(self._messages(turn))
                     if self._trim_history_if_needed(len(ids)):
@@ -227,6 +285,7 @@ class MlxBrain:
 
             job = loop.run_in_executor(self._pool, work)
             try:
+                await committed.wait()
                 while (item := await queue.get()) is not None:
                     if isinstance(item, Exception):
                         raise item
@@ -258,7 +317,7 @@ class MlxBrain:
                 await loop.run_in_executor(self._pool, self._compact)
 
     def _compact(self) -> None:
-        if len(self._engine.encode(self._messages("x"))) <= self._idle_compact:
+        if not self._loaded or len(self._engine.encode(self._messages("x"))) <= self._idle_compact:
             return
         self._trim_history_if_needed(self._max_context + 1)
         # The prompt of the next turn starts with everything that is kept: read that part now.

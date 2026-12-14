@@ -62,6 +62,7 @@ class SpeechDetector:
         self._speaking = False
         self._paused = False
         self._speech_run = 0
+        self._speech_peak = 0.0
         self._silence_run = 0
         self.reset()
 
@@ -74,6 +75,11 @@ class SpeechDetector:
     def continuous_speech_s(self) -> float:
         """Voiced audio in the current run, excluding the release silence."""
         return self._speech_run * WINDOW_S
+
+    @property
+    def speech_peak(self) -> float:
+        """Highest speech probability since the last unvoiced window."""
+        return self._speech_peak
 
     @property
     def pause_silence_s(self) -> float:
@@ -110,6 +116,7 @@ class SpeechDetector:
         self._speaking = False
         self._paused = False
         self._speech_run = 0
+        self._speech_peak = 0.0
         self._silence_run = 0
         reset_model = getattr(self._score, "reset", None)
         if callable(reset_model):
@@ -121,6 +128,7 @@ class SpeechDetector:
         if loud:
             self._silence_run = 0
             self._speech_run += 1
+            self._speech_peak = max(self._speech_peak, probability)
             if not self._speaking and self._speech_run >= self._min_speech_windows:
                 self._speaking = True
                 events.append(VadEvent("start", at_s, probability))
@@ -129,6 +137,7 @@ class SpeechDetector:
                 events.append(VadEvent("resume", at_s, probability))
             return events
         self._speech_run = 0
+        self._speech_peak = 0.0
         if not self._speaking:
             return events
         self._silence_run += 1

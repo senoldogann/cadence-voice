@@ -284,3 +284,58 @@ async def test_a_held_queue_does_not_count_as_heard() -> None:
     clock.now += 0.2
     assert session.heard_s() == pytest.approx(0.6)
     await session.aclose()
+
+
+async def test_provisional_pause_releases_a_blip_without_opening_dictation() -> None:
+    from cadence.local.session import DictatedSession
+    from cadence.local.vad import VadEvent
+
+    clock, wire = FakeClock(), Wire()
+    seen: list[VadEvent] = []
+    session = DictatedSession(
+        wire.send_bytes,
+        wire.send_text,
+        detector=scripted_detector(*([0.95] * 3 + [0.0] * 12 + [0.95] * 5)),
+        synth=Mouth(),
+        clock=clock,
+        on_vad=seen.append,
+        barge_in_confirm_s=0.15,
+    )
+    await session.say("Anlatıyorum.")
+    await settle()
+    await session.feed_mic(MIC_WINDOW * 3)
+    assert session.held
+    assert not seen
+    await session.feed_mic(MIC_WINDOW)
+    assert not session.held
+    assert wire.kinds().count("resume") == 1
+    await session.feed_mic(MIC_WINDOW * 11)
+    assert not seen
+    assert session.playing
+    await session.feed_mic(MIC_WINDOW * 5)
+    assert [event.kind for event in seen] == ["start"]
+    assert session.held
+    assert "stop" not in wire.kinds()
+    await session.aclose()
+
+
+async def test_a_fading_knock_does_not_pause_but_sustained_soft_speech_does() -> None:
+    from cadence.local.session import DictatedSession
+
+    clock, wire = FakeClock(), Wire()
+    knock = [0.68, 0.76, 0.83, 0.60, 0.44, 0.44]
+    session = DictatedSession(
+        wire.send_bytes,
+        wire.send_text,
+        detector=scripted_detector(*(knock + [0.0] * 12 + [0.75] * 7)),
+        synth=Mouth(),
+        clock=clock,
+        barge_in_confirm_s=0.15,
+    )
+    await session.say("Anlatıyorum.")
+    await settle()
+    await session.feed_mic(MIC_WINDOW * 18)
+    assert "gate" not in wire.kinds()
+    await session.feed_mic(MIC_WINDOW * 7)
+    assert session.held
+    await session.aclose()

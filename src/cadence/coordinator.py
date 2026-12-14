@@ -42,6 +42,7 @@ log = logging.getLogger("cadence.coordinator")
 
 Observer = Callable[[Event, list[Action]], None]
 
+_ROOM_FOLLOWUP_S = 8.0
 _SENTENCE_END = (".", "!", "?", "…")
 _CLAUSE_WINDOW_WORDS = 14  # only the most recent words describe the clause being spoken
 
@@ -84,6 +85,7 @@ class TurnCoordinator:
         #: backchannel is decided, so no budget is spent on a sound the user would never hear.
         self.backchannel_audio_ready = backchannel_audio_ready
 
+        self._room_until = -math.inf
         self._agent_speaking = False
         self._turn_started_at: float | None = None  # first speech of the turn (floor held since)
         self._segment_started_at: float | None = None  # start of the current stretch of speech
@@ -100,6 +102,17 @@ class TurnCoordinator:
     @property
     def picker(self) -> MarkerPicker:
         return self._picker
+
+    def aside_reason(self, t: float, text: str) -> str | None:
+        """Keep short ambiguous follow-ups with the last listener for a bounded time."""
+        if self._listening.calls_someone_else(text) or self._listening.room_request(text):
+            return "side_talk"
+        if t <= self._room_until and self._listening.room_followup(text):
+            return "room_followup"
+        return None
+
+    def stay_silent(self, t: float, text: str) -> bool:
+        return self._listening.requests_silence(text) or self.aside_reason(t, text) is not None
 
     def expected_latency_s(self) -> float | None:
         """Median of recent reply latencies; ``None`` until two replies have been measured."""
@@ -172,7 +185,12 @@ class TurnCoordinator:
             self._trace(t, "backchannel", "quiet_requested", acted=False)
             return []
         if listening.names_assistant(text):
+            self._room_until = -math.inf
             self._side_talk = False
+        elif t <= self._room_until and listening.room_followup(clause):
+            self._clause_words.clear()
+            self._trace(t, "backchannel", "room_followup", acted=False)
+            return []
         elif listening.withhold_ack(text) or listening.withhold_ack(clause):
             self._side_talk = True
         if self._side_talk:
@@ -216,10 +234,14 @@ class TurnCoordinator:
             self._interrupted_text = None
             self._start_new_turn(None)
             return []
-        if listening.calls_someone_else(text) or listening.room_request(text):
-            self._trace(t, "opener", "side_talk", acted=False)
+        reason = self.aside_reason(t, text)
+        if reason is not None:
+            if reason == "side_talk":
+                self._room_until = t + _ROOM_FOLLOWUP_S
+            self._trace(t, "opener", reason, acted=False)
             self._start_new_turn(None)
             return []
+        self._room_until = -math.inf
         actions: list[Action] = []
 
         filler = policy.decide_filler(text, self.expected_latency_s(), self._cfg, self._locale)

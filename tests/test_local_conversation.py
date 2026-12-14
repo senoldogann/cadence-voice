@@ -357,6 +357,23 @@ async def test_corrected_side_talk_cancels_the_speculative_answer_before_audio()
         await feed(conversation, 22)
         await until(lambda: wire.count("caption") == 1)
         assert brain.calls
+        assert wire.count("speech") == 0
         assert wire.count("audio") == 0
+    finally:
+        await conversation.aclose()
+
+
+async def test_an_oversized_opener_cannot_queue_ahead_of_the_answer() -> None:
+    question = "Yarın akşam ne pişirsem?"
+    conversation, wire, _ = build(
+        FakeSTT([question]), FakeBrain("Makarna."), [SPEECH] * 8 + [QUIET] * 14
+    )
+    await conversation.start()
+    try:
+        for phrase in marker_phrases():
+            conversation._clips.add(phrase, CHUNK * 10)
+        await feed(conversation, 22)
+        await until(lambda: wire.count("speech") == 2)
+        assert [size for kind, size in wire.events if kind == "audio"] == [len(CHUNK)]
     finally:
         await conversation.aclose()

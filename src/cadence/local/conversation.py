@@ -45,6 +45,7 @@ from . import protocol
 from .brains import Brain
 from .clips import ClipBank, scale_pcm
 from .engines import SpeechToText, TextToSpeech, Transcript
+from .mlx_brain import MlxBrain
 from .session import DictatedSession, Interruption, SendBytes, SendText, Session
 from .vad import SpeechDetector, VadEvent
 
@@ -59,7 +60,12 @@ _BYTES_PER_MIC_SECOND = protocol.MIC_RATE * 2
 def local_settings() -> Settings:
     """Cadence defaults for the local loop. An opener on every turn sounded like a tic, so it
     is back to the library's rhythm (every other turn, and only when the answer is slow)."""
-    return Settings(opener_cooldown_turns=1, opener_latency_trigger_s=0.5, opener_min_user_words=3)
+    return Settings(
+        opener_cooldown_turns=1,
+        opener_latency_trigger_s=0.5,
+        opener_min_user_words=3,
+        filler_enabled=False,
+    )
 
 
 def local_locale() -> Locale:
@@ -80,6 +86,8 @@ class _Turn:
     """What has been heard in the turn that is open (or has just ended)."""
 
     finals: list[str] = field(default_factory=list)
+    primed: bool = False
+    finals_at_open: int = 0
     volatile: str = ""  # the open utterance, not final yet
     carried: str = ""  # an earlier try of this turn that was cancelled before it was heard
     clause_cursor: int = 0  # how many words of the text the core has already seen as a clause
@@ -183,7 +191,8 @@ class Conversation:
             warm = getattr(engine, "warm_up", None)
             if warm is not None:
                 await warm()
-        await self._clips.prepare(self._tts, marker_phrases(self._locale))
+        if not len(self._clips):
+            await self._clips.prepare(self._tts, marker_phrases(self._locale))
         self._coordinator.backchannel_audio_ready = len(self._clips) > 0
         await self._session.send(protocol.state("listening"))
 
@@ -240,6 +249,7 @@ class Conversation:
         if self._utterance_open:
             return
         self._utterance_open = True
+        self._turn.finals_at_open = len(self._turn.finals)
         self._fed_this_frame = True
         for frame in self._preroll:
             await self._stt.feed(frame)
@@ -269,6 +279,12 @@ class Conversation:
             await self._close_utterance()
             if not self._session.held and await self._backchannel_chance(now):
                 self._backchannel_at = now
+            if self._speculative and isinstance(self._brain, MlxBrain):
+                # Apple can finalize before the VAD pause. No further transcript will wake us.
+                if self._turn.volatile:
+                    await self._prepare_draft(self._turn.text())
+                elif len(self._turn.finals) > self._turn.finals_at_open:
+                    await self._speculate(self._turn.text())
         elif event.kind == "end":
             self._paused = False
             await self._close_utterance()
@@ -333,6 +349,17 @@ class Conversation:
         self._transcript_event.set()
         if transcript.kind == "volatile":
             turn.volatile = transcript.text
+            if (
+                self._speculative
+                and not turn.primed
+                and self._utterance_open
+                and not self._session.held
+                and isinstance(self._brain, MlxBrain)
+                and len(transcript.text.split()) >= 2
+                and not self._coordinator.stay_silent(self._clock(), turn.text())
+            ):
+                self._brain.prime(turn.text())
+                turn.primed = True
             return
         if transcript.text:
             turn.finals.append(transcript.text)
@@ -345,10 +372,24 @@ class Conversation:
     def _quiet_since_pause(self) -> bool:
         return not self._utterance_open and self._paused
 
+    async def _prepare_draft(self, text: str) -> None:
+        """Only in-process inference may start on a partial question at the first pause."""
+        if (
+            not self._session.held
+            and len(text.split()) >= 3
+            and self._locale.is_question(text)
+            and not self._coordinator.stay_silent(self._clock(), text)
+        ):
+            await self._ensure_reply(text)
+
     async def _speculate(self, text: str) -> None:
         if not self._paused or self._utterance_open or text != self._turn.text():
             return  # the user went on, or newer text has come in
-        if self._session.held or len(text.split()) < 2 or self._listening.stay_silent(text):
+        if (
+            self._session.held
+            or len(text.split()) < 2
+            or self._coordinator.stay_silent(self._clock(), text)
+        ):
             return
         await self._ensure_reply(text)
         if len(text.split()) >= 3 and self._locale.is_question(text) and not self._early:
@@ -377,18 +418,18 @@ class Conversation:
             self._turn.volatile
             and not self._session.held
             and self._speculative
-            and not self._listening.stay_silent(text_now)
+            and not self._coordinator.stay_silent(ended_at, text_now)
         ):
             await self._ensure_reply(text_now)
         if self._turn.volatile:
             await self._wait_for_finals()
         final = self._turn.text() or text_now
+        quiet = self._coordinator.stay_silent(ended_at, final)
         if self._session.held:
-            if (
-                self._listening.is_continuer(final)
-                or self._listening.calls_someone_else(final)
-                or self._listening.room_request(final)
-            ):
+            aside = self._coordinator.aside_reason(ended_at, final)
+            if self._listening.is_continuer(final) or aside is not None:
+                if aside is not None:
+                    self._coordinator.handle(UserTurnCommitted(t=ended_at, text=final))
                 await self._session.resume()
                 await self._session.send(protocol.caption("user", final, final=True))
                 await self._session.send(protocol.state("speaking"))
@@ -399,7 +440,7 @@ class Conversation:
             self._coordinator.handle(UserSpeechEnded(t=ended_at))
         actions = self._coordinator.handle(UserTurnCommitted(t=ended_at, text=final))
         await self._session.send(protocol.caption("user", final, final=True))
-        if self._listening.stay_silent(final):
+        if quiet:
             await self._take_back_reply()
             self._reset_turn()
             await self._session.send(protocol.state("listening"))
@@ -446,6 +487,10 @@ class Conversation:
                 case Opener(text=text):
                     if self._clock() - self._backchannel_at < _AFTER_BACKCHANNEL_S:
                         continue  # a "hı hı" just played: a second sound on top of it is noise
+                    # A second-long opener queues ahead of an answer that may already be ready.
+                    pcm = self._clips.get(text)
+                    if pcm is None or len(pcm) > 2 * protocol.SPEAKER_RATE * 0.4:
+                        continue
                     if await self._clip(text, self._cfg.opener_volume) and self._turn_ended_at:
                         self.opener_ms.append((self._clock() - self._turn_ended_at) * 1000)
                         self._mark("opener")
@@ -482,15 +527,18 @@ class Conversation:
     async def _start_reply(self, text: str) -> None:
         notes = self._current_notes()
         self._started = (text, tuple(notes))
-        filler = [] if self._session.playing else self._turn_filler
         self._reply_text = text
         self._coordinator.handle(AgentStateChanged(t=self._clock(), state="thinking"))
-        await self._session.speak(self._pieces(text, notes, filler))
+        await self._session.speak(self._pieces(text, notes))
         self._reply_alive = True  # after ``speak``: it cancels the reply it replaces
 
-    async def _pieces(self, text: str, notes: list[str], filler: list[str]) -> AsyncIterator[str]:
+    async def _pieces(self, text: str, notes: list[str]) -> AsyncIterator[str]:
         self._coordinator.handle(AgentStateChanged(t=self._clock(), state="speaking"))
-        reply = self._brain.reply(text, notes)
+        reply = (
+            self._brain.reply_when_ready(text, notes, self._committed)
+            if isinstance(self._brain, MlxBrain)
+            else self._brain.reply(text, notes)
+        )
         self._mark("brain_started")
         first = True
         try:
@@ -502,7 +550,7 @@ class Conversation:
                     # soon as dictation has it). Nothing is said until the turn is committed: a
                     # person who pauses to think must not be talked over.
                     await self._committed.wait()
-                    for line in filler:
+                    for line in self._turn_filler:
                         yield line
                 yield piece  # the mouth starts first; the caption is for the screen only
                 await self._session.send(protocol.caption("agent", piece, final=True))

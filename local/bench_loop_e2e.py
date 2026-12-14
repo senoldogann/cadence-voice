@@ -30,7 +30,6 @@ import aiohttp
 from cadence.bench.audio import speech
 
 FRAME = 320  # 20 ms at 16 kHz
-CLIP_BYTES = 9000  # bigger than any streamed piece of speech
 SENTENCES = [
     "Merhaba, bugün nasılsın?",
     "Yarın sabah erken kalkmam gerekiyor, ne önerirsin?",
@@ -86,6 +85,7 @@ class Listener:
         self.audio: list[tuple[float, bool, int]] = []  # (time, inside a speech phase, bytes)
         self.pauses: list[float] = []
         self.speech_phase = False
+        self.ready = asyncio.Event()
         self.speech_ended = asyncio.Event()
         self.task = asyncio.create_task(self._run())
 
@@ -96,6 +96,8 @@ class Listener:
                 self.audio.append((now, self.speech_phase, len(message.data)))
             elif message.type == aiohttp.WSMsgType.TEXT:
                 data = json.loads(message.data)
+                if data["type"] == "state" and data["state"] == "listening":
+                    self.ready.set()
                 if data["type"] == "speech":
                     self.speech_phase = data["phase"] == "start"
                     if self.speech_phase:
@@ -122,13 +124,12 @@ class Listener:
     def since(self, t0: float) -> tuple[float | None, float | None, bool]:
         """(first sound, first reply sound, opener played) after ``t0``, in ms.
 
-        The synthesizer streams ~80 ms pieces (3840 bytes); a pre-rendered clip ("hmm") is one
-        frame of at least 0.3 s, so size tells them apart.
+        Speech starts with the first synthesized chunk. Its size depends on the voice.
         """
-        sounds = [(t, n) for t, _, n in self.audio if t >= t0]
+        sounds = [(t, speaking) for t, speaking, _ in self.audio if t >= t0]
         first = (sounds[0][0] - t0) * 1000 if sounds else None
-        answer = next(((t - t0) * 1000 for t, n in sounds if n < CLIP_BYTES), None)
-        opener = bool(sounds) and sounds[0][1] >= CLIP_BYTES
+        answer = next(((t - t0) * 1000 for t, speaking in sounds if speaking), None)
+        opener = bool(sounds) and not sounds[0][1]
         return first, answer, opener
 
 
@@ -143,14 +144,15 @@ async def main_async(args: argparse.Namespace) -> None:
     ):
         await ws.receive()  # hello
         listener = Listener(ws)
-        await asyncio.sleep(1.0)
+        await asyncio.wait_for(listener.ready.wait(), 90)
         for index, pcm in enumerate(sentences * args.rounds):
             stamp: dict[str, float] = {}
+            listener.speech_ended.clear()
             await play(ws, pcm, stamp)
             end = stamp["last"]
             await silence(ws, args.wait)  # the reply comes during this silence
-            first, answer, opener = listener.since(end)
             await listener.let_it_finish(ws, end)
+            first, answer, opener = listener.since(end)
             turns.append(Result(first, answer, opener))
             print(
                 f"{index + 1:2d} first sound {first and round(first)} ms"
@@ -161,12 +163,12 @@ async def main_async(args: argparse.Namespace) -> None:
         # barge-in: make it talk, then talk over it
         for _ in range(args.barge_rounds):
             stamp = {}
-            await play(ws, sentences[1], stamp)
+            await play(ws, sentences[1] if len(sentences) > 1 else sentences[0], stamp)
             end_speech = time.perf_counter()
             deadline = end_speech + 6
             while time.perf_counter() < deadline:  # wait for the reply to be audible
                 await silence(ws, 0.1)
-                if any(t >= end_speech and n < CLIP_BYTES for t, _, n in listener.audio):
+                if any(t >= end_speech and speaking for t, speaking, _ in listener.audio):
                     break
             await silence(ws, 0.4)
             before = len(listener.pauses)

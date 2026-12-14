@@ -16,9 +16,20 @@ PHYSICAL_REQUEST = (
     r"|(?:su['’]?yu|tuz['’]?u|ekmeği|telefon['’]?u|kumandayı|bardağı|peçeteyi)\s+"
     r"(?:bana\s+)?(?:uzat(?:ır)?|ver(?:ir)?|getir(?:ir)?)"
     r"|(?:ayakkabılarını|ayakkabını|montunu|terliklerini)\s+giy"
+    r"|(?:kapıyı|pencereyi|camı|perdeyi)\s+(?:aç(?:ar)?|kapat(?:ır)?|ört(?:er)?)"
+    r"|(?:yemeğini|kahvaltını|ödevini)\s+(?:bitirdin|yaptın)\s+mı"
+    r"|(?:sofraya|masaya)\s+(?:gel|otur)|(?:şuraya|buraya)\s+(?:koy|bırak|otur)"
     r"|dişlerini\s+fırçala"
     r"|(?:çantanı|montunu|anahtarlarını)\s+aldın\s+mı"
     r")(?!\p{L})"
+)
+
+# These fragments are ambiguous on their own. Use only after a clear aside.
+ROOM_FOLLOWUP = (
+    r"(?:(?:evet|hayır|yok|tamam|hadi)[, ]+)?"
+    r"(?:onu da|bunu da|şunu da|diğerini|öbürünü|bir tane daha|tamam|aferin|"
+    r"(?:onu |bunu |şunu )?(?:oraya|masaya|şuraya) (?:koy|bırak)|hadi gel|teşekkürler)"
+    r"[.!?…]*"
 )
 
 # Only complete, standalone requests for silence. A longer correction needs
