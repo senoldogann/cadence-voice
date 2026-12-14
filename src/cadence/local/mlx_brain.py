@@ -201,6 +201,7 @@ class MlxBrain:
         self._idle_compact = idle_compact_tokens
         self._background: set[asyncio.Task[None]] = set()
         self._prefill: asyncio.Future[None] | None = None
+        self._draft: asyncio.Future[None] | None = None
         self._history: list[dict[str, str]] = []
         self._cached: list[int] = list(engine.prefix) if isinstance(engine, MlxRuntime) else []
         self._lock = asyncio.Lock()
@@ -302,6 +303,11 @@ class MlxBrain:
 
     # --- the brain -----------------------------------------------------------------------------
 
+    @property
+    def draft_ready(self) -> bool:
+        """A complete draft is waiting at the commit gate. No audio has been released."""
+        return self._draft is not None and self._draft.done()
+
     def reply(self, user_text: str, notes: list[str]) -> AsyncGenerator[str, None]:
         ready = asyncio.Event()
         ready.set()
@@ -342,7 +348,11 @@ class MlxBrain:
 
             job = loop.run_in_executor(self._pool, work)
             try:
-                await committed.wait()
+                self._draft = job
+                try:
+                    await committed.wait()
+                finally:
+                    self._draft = None
                 while (item := await queue.get()) is not None:
                     if isinstance(item, Exception):
                         raise item

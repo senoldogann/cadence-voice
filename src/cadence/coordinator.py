@@ -11,6 +11,7 @@ recorded production session become a regression test.
 
 from __future__ import annotations
 
+import copy
 import logging
 import math
 import statistics
@@ -116,6 +117,26 @@ class TurnCoordinator:
 
     def stay_silent(self, t: float, text: str) -> bool:
         return self._listening.requests_silence(text) or self.aside_reason(t, text) is not None
+
+    def preview_pace_hint(self, t: float, text: str) -> str | None:
+        """Predict the pace hint if speech ended at t without recording a measurement.
+
+        The live tracker, interruption, marker picker and decision trace must stay untouched
+        until the final words arrive. None means keep the current hint, "" clears it.
+        """
+        seconds = self._turn_speech_s
+        if self._segment_started_at is not None:
+            seconds += max(0.0, t - self._segment_started_at)
+        projected = copy.copy(self._pace)
+        projected.observe(len(self._locale.tokens(text)), seconds)
+        if self._pace_change(projected).act:
+            return self._locale.pace_hints[projected.pace]
+        return None
+
+    def _pace_change(self, tracker: PaceTracker) -> policy.Verdict:
+        return policy.decide_pace_change(
+            tracker.pace, self._announced_pace, tracker.words_per_second is not None, self._cfg
+        )
 
     def expected_latency_s(self) -> float | None:
         """Median of recent reply latencies; ``None`` until two replies have been measured."""
@@ -276,12 +297,7 @@ class TurnCoordinator:
             actions.append(ContextNote(t, "resume", note))
 
         self._observe_pace(text)
-        pace = policy.decide_pace_change(
-            self._pace.pace,
-            self._announced_pace,
-            self._pace.words_per_second is not None,
-            self._cfg,
-        )
+        pace = self._pace_change(self._pace)
         self._trace(t, "pace", pace.reason, acted=pace.act)
         if pace.act:
             self._announced_pace = self._pace.pace

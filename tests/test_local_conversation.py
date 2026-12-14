@@ -9,14 +9,18 @@ from collections.abc import Callable
 import numpy as np
 import pytest
 
+from cadence.events import ReplyLatencyMeasured
 from cadence.local import conversation as conversation_module
 from cadence.local import protocol
 from cadence.local.clips import ClipBank, trim_marker
 from cadence.local.conversation import Conversation, local_locale, marker_phrases
 from cadence.local.engines import Transcript
+from cadence.local.mlx_brain import MlxBrain
 from cadence.local.vad import WINDOW_SAMPLES, SpeechDetector
-from cadence.locales import voice_tr
+from cadence.locales import TURKISH, voice_tr
+from cadence.pace import Pace
 from cadence.settings import Settings
+from test_local_mlx_brain import FakeEngine
 
 CHUNK = b"\x01\x00" * int(protocol.SPEAKER_RATE * 0.1)  # 100 ms of speech
 SPEECH, QUIET = 0.9, 0.0
@@ -98,7 +102,7 @@ class Wire:
 
 def build(
     stt: FakeSTT,
-    brain: FakeBrain,
+    brain: FakeBrain | MlxBrain,
     scores: list[float],
     *,
     cfg: Settings | None = None,
@@ -610,5 +614,87 @@ async def test_a_reply_over_the_last_moment_of_an_answer_is_an_ordinary_turn() -
         assert wire.count("stop") == 0
         assert brain.calls[1][0] == "peki yarın nasıl olacak"
         assert not any("yarıda kesildi" in note for note in brain.calls[1][1])
+    finally:
+        await conversation.aclose()
+
+
+async def test_a_pace_change_keeps_the_matching_draft_until_commit() -> None:
+    text = "bugün erken kalkıp okula kadar yürüyerek gittim"
+    stt = FakeSTT([text], delay=0)
+    brain = FakeBrain("Ne güzel.")
+    conversation, wire, _ = build(stt, brain, [SPEECH] * 8 + [QUIET] * 10)
+    now = 0.0
+    conversation._clock = lambda: now
+    await conversation.start()
+    try:
+        await feed(conversation, 8)
+        now = 1.6
+        await feed(conversation, 5)
+        await until(lambda: bool(brain.calls))
+        assert not wire.count("audio")
+        now += 0.16
+        await feed(conversation, 5)
+        await until(lambda: wire.count("speech") == 2)
+        assert brain.calls == [(text, [TURKISH.pace_hints[Pace.FAST]])]
+    finally:
+        await conversation.aclose()
+
+
+async def test_an_empty_final_withdraws_a_partial_question_before_playback() -> None:
+    stt = FakeSTT([""], volatile="bu akşam ne pişirsem")
+    brain = FakeBrain("Unwanted reply.")
+    conversation, wire, _ = build(stt, brain, [SPEECH] * 8 + [QUIET] * 14)
+    await conversation.start()
+    try:
+        await feed(conversation, 22)
+        await until(lambda: bool(brain.calls))
+        assert conversation._finish is not None
+        await asyncio.wait_for(conversation._finish, timeout=1)
+        assert not conversation._reply_alive
+        assert wire.count("caption") == wire.count("speech") == wire.count("audio") == 0
+    finally:
+        await conversation.aclose()
+
+
+async def test_an_opener_must_fit_the_time_left_before_the_expected_reply() -> None:
+    text = "bu akşam ne pişirsem"
+    conversation, wire, _ = build(
+        FakeSTT([text]), FakeBrain("Makarna."), [SPEECH] * 8 + [QUIET] * 14
+    )
+    conversation.use_turn_judge(lambda samples: 0.99)
+    await conversation.start()
+    try:
+        for t in (1.0, 2.0):
+            conversation.coordinator.handle(ReplyLatencyMeasured(t=t, latency_ms=570))
+        for phrase in voice_tr.LOCAL.openers:
+            conversation._clips.add(phrase, CHUNK * 3)
+        await feed(conversation, 22)
+        await until(lambda: wire.count("speech") == 2)
+        assert any(d.decision == "opener" and d.acted for d in conversation.coordinator.trace)
+        assert wire.count("audio") == 1
+        assert not conversation.opener_ms
+    finally:
+        await conversation.aclose()
+
+
+async def test_ready_local_answer_skips_even_a_short_opener_but_waits_for_commit() -> None:
+    brain = MlxBrain(FakeEngine(["Warm-up."]), copy=voice_tr.LOCAL)
+    conversation, wire, mouth = build(
+        FakeSTT(["Bir haftada kaç gün var?"], delay=0), brain, [SPEECH] * 8 + [QUIET] * 10
+    )
+    conversation.use_turn_judge(lambda samples: 0.99)
+    await conversation.start()
+    try:
+        for phrase in voice_tr.LOCAL.openers:
+            conversation._clips.add(phrase, CHUNK)
+        await feed(conversation, 13)
+        await until(lambda: brain.draft_ready)
+        assert not wire.count("audio")
+        assert not brain._history
+        await feed(conversation, 5)
+        await until(lambda: wire.count("speech") == 2)
+        assert wire.count("audio") == 1
+        assert mouth.texts[-1] == "Yedi gün."
+        assert not brain.draft_ready
     finally:
         await conversation.aclose()

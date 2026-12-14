@@ -183,6 +183,16 @@ def test_pace_change_is_announced_with_the_locale_hint_and_only_once():
     assert not any(isinstance(a, PaceChanged) for a in second)
 
 
+def test_previewing_a_fast_draft_does_not_change_the_final_slow_turn() -> None:
+    c = make()
+    feed(c, UserSpeechStarted(0.0))
+    assert c.preview_pace_hint(3.0, FAST_TEXT) == TURKISH.pace_hints[Pace.FAST]
+    assert not c.trace
+    actions = feed(c, UserSpeechEnded(10.0), UserTurnCommitted(10.0, FAST_TEXT))
+    assert [a.pace for a in actions if isinstance(a, PaceChanged)] == [Pace.SLOW]
+    assert reasons(c, "pace") == ["slow"]
+
+
 def test_pace_hint_can_be_switched_off():
     c = make(Settings(pace_mirroring_enabled=False))
     actions = feed(
