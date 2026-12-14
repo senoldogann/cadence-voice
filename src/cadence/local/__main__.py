@@ -39,6 +39,11 @@ class SharedVoice:
     def synthesize(self, text: str) -> AsyncIterator[bytes]:
         return self._engine.synthesize(text)
 
+    async def keep_warm(self) -> None:
+        keep = getattr(self._engine, "keep_warm", None)
+        if keep is not None:
+            await keep()
+
 
 def build_tts(name: str, voice: str) -> TextToSpeech:
     """The mouth. ``pocket`` is the default: open weights, no key."""

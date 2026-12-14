@@ -12,7 +12,9 @@ module owns is timing:
 * at the end of the turn the opener plays at once, and the brain starts on the best text so far
   (*speculation*); when the final text arrives it is kept if it says the same, or replaced;
 * when voices overlap, playback pauses. A short acknowledgement resumes the queue. A real
-  interruption reports the words heard before the pause to the core.
+  interruption reports the words heard before the pause to the core;
+* while nobody speaks, the brain and the mouth are run once every few seconds. macOS puts an
+  idle model away when other programs want the memory, and the next turn then waits for it.
 """
 
 from __future__ import annotations
@@ -55,6 +57,8 @@ log = logging.getLogger("cadence.local")
 _PREROLL_S = 0.32  # audio kept from before the detector was sure it was speech
 _FINALS_TIMEOUT_S = 0.3  # how long to wait for dictation after the turn ended
 _AFTER_BACKCHANNEL_S = 1.0  # no opener this soon after a "hı hı"
+_KEEP_WARM_S = 2.0  # how often an idle conversation runs its engines once
+_PUT_AWAY_S = 0.5  # a round this slow (0.25 s is usual) had to fetch an engine back
 _BYTES_PER_MIC_SECOND = protocol.MIC_RATE * 2
 
 
@@ -159,6 +163,7 @@ class Conversation:
         self._preroll_bytes = 0
         self._utterance_open = False
         self._reading: asyncio.Task[None] | None = None
+        self._warming: asyncio.Task[None] | None = None
         self._finish: asyncio.Task[None] | None = None
         self._transcript_event = asyncio.Event()
         self._reply_id: int | None = None
@@ -201,10 +206,34 @@ class Conversation:
         if not len(self._clips):
             await self._clips.prepare(self._tts, marker_phrases(self._locale))
         self._coordinator.backchannel_audio_ready = len(self._clips) > 0
+        self._warming = asyncio.create_task(self._keep_warm(), name="keep-warm")
         await self._session.send(protocol.state("listening"))
 
+    async def _keep_warm(self) -> None:
+        """Run the engines once every ``_KEEP_WARM_S`` of silence, so that what macOS put away
+        comes back before the next turn and not during it."""
+        while True:
+            await asyncio.sleep(_KEEP_WARM_S)
+            answering = self._reply_alive or self._session.playing
+            if self._detector.speaking or (answering and not self._session.waiting):
+                continue  # a turn is running them; an answer held for the user is not
+            started = self._clock()
+            try:
+                for engine in (self._brain, self._tts):
+                    keep = getattr(engine, "keep_warm", None)
+                    if keep is not None:
+                        await keep()
+            except Exception:
+                log.exception("a keep-warm round failed: the engines are no longer kept warm")
+                return
+            took_s = self._clock() - started
+            if took_s >= _PUT_AWAY_S:
+                log.info(
+                    "engines were put away while idle", extra={"back_ms": round(took_s * 1000)}
+                )
+
     async def aclose(self) -> None:
-        for task in (self._finish, self._reading):
+        for task in (self._finish, self._reading, self._warming):
             if task is not None:
                 task.cancel()
         await self._session.aclose()

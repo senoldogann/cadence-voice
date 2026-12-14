@@ -2,11 +2,14 @@
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import Callable
 
 import numpy as np
+import pytest
 
+from cadence.local import conversation as conversation_module
 from cadence.local import protocol
 from cadence.local.clips import ClipBank, trim_marker
 from cadence.local.conversation import Conversation, marker_phrases
@@ -145,6 +148,74 @@ async def test_a_turn_is_dictated_answered_and_spoken() -> None:
     ]
     states = [e["state"] for k, e in wire.events if k == "state"]  # type: ignore[index]
     assert states[:3] == ["listening", "listening", "thinking"] or "thinking" in states
+    await conversation.aclose()
+
+
+class WarmBrain(FakeBrain):
+    warmed = 0
+
+    async def keep_warm(self) -> None:
+        self.warmed += 1
+
+
+async def test_an_idle_conversation_runs_its_engines_and_a_turn_holds_that_back(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(conversation_module, "_KEEP_WARM_S", 0.01)
+    monkeypatch.setattr(conversation_module, "_PUT_AWAY_S", 0.0)  # every round counts as slow
+    caplog.set_level(logging.INFO, logger="cadence.local")
+    brain = WarmBrain("Merhaba.")
+    conversation, _, _ = build(FakeSTT([]), brain, [SPEECH] * 200)
+    await conversation.start()
+    await until(lambda: brain.warmed >= 2)  # nobody speaks: the engines are run
+    assert "engines were put away while idle" in caplog.text
+    await feed(conversation, 4)  # the user starts to speak
+    warmed = brain.warmed
+    await asyncio.sleep(0.05)
+    assert brain.warmed == warmed  # the turn runs them itself
+    await conversation.aclose()
+
+
+async def test_an_answer_held_for_the_user_leaves_the_engines_idle_and_they_are_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(conversation_module, "_KEEP_WARM_S", 0.01)
+    brain = WarmBrain("Olur.")
+    stt = FakeSTT(["Dot, bekle."], delay=0)
+    conversation, wire, _ = build(stt, brain, [SPEECH] * 8 + [QUIET] * 14)
+    await conversation.start()
+    try:
+        await conversation.session.say("Bir zamanlar bir çocuk varmış.")
+        await until(lambda: conversation.session.playing)
+        await feed(conversation, 22)
+        await until(lambda: wire.count("pause") == 1)
+        held_with = brain.warmed
+        await until(lambda: brain.warmed > held_with)
+        assert conversation.session.waiting
+    finally:
+        await conversation.aclose()
+
+
+async def test_a_failing_keep_warm_round_is_reported_once_and_the_conversation_goes_on(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    class BrokenBrain(FakeBrain):
+        tried = 0
+
+        async def keep_warm(self) -> None:
+            self.tried += 1
+            raise RuntimeError("the model is gone")
+
+    monkeypatch.setattr(conversation_module, "_KEEP_WARM_S", 0.01)
+    stt = FakeSTT(["bugün hava nasıl olacak"], volatile="bugün hava nasıl olacak")
+    brain = BrokenBrain("Güneşli olacak.")
+    conversation, _, mouth = build(stt, brain, [SPEECH] * 8 + [QUIET] * 14)
+    await conversation.start()
+    await until(lambda: "a keep-warm round failed" in caplog.text)
+    await asyncio.sleep(0.05)
+    assert brain.tried == 1
+    await feed(conversation, 22)
+    await until(lambda: "Güneşli olacak." in mouth.texts)
     await conversation.aclose()
 
 
