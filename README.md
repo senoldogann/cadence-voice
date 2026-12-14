@@ -180,7 +180,9 @@ uv run cadence-bench --only tr-barge-in --reps 5
 python3 tools/bench_video.py bench/recordings/<date>-<model>-quick   # the 60 s off/on video (ffmpeg)
 ```
 
-It needs macOS, a network and `GEMINI_API_KEY` (asked for when missing), and runs one session at a time. Results go to `bench/results/<date>-<model>[-quick].json` and `.md`; recordings (the microphone and what the page played, side by side) to `bench/recordings/` (not committed). How each number is taken is in [docs/EVALUATION.md](docs/EVALUATION.md#4-cadence-bench-live-scenes-cadence-on-and-off).
+`--arms off,on,local` adds the free on-device engine (`VoiceAgent.local`) on the same scenes; `--arms local` alone needs no key and no network. It takes no tool, so the work scenes are not played to it and its scorecard says "not measured" on those rows.
+
+It needs macOS, a network and `GEMINI_API_KEY` (asked for when missing; not for a local-only run), and runs one session at a time. Results go to `bench/results/<date>-<model>[-quick].json` and `.md`; recordings (the microphone and what the page played, side by side) to `bench/recordings/` (not committed). How each number is taken is in [docs/EVALUATION.md](docs/EVALUATION.md#4-cadence-bench-live-scenes-cadence-on-and-off).
 
 Two full Turkish runs of 2026-12-04 (`gemini-4-live`, Apple M4, 12 scenes x 3 repetitions x 2 arms, 72 sessions and about 19 minutes each): the **baseline** at commit `cd83405` ([bench/results/baseline-2026-12-04](bench/results/baseline-2026-12-04/2026-12-04-gemini-4-live.md)) and the run **after** the changes listed below it, at commit `27eaab0` ([bench/results/after-2026-12-04](bench/results/after-2026-12-04/2026-12-04-gemini-4-live.md)). Times are p50 / p95, counts k of n. Three repetitions are few: a count of 1 in 6 is one event, and the bare arm's own side-talk count went from 1/6 to 4/6 between the two runs with nothing changed in it.
 

@@ -1,0 +1,438 @@
+{
+ "bench_version": 1,
+ "run": {
+  "date": "2026-12-14",
+  "model": "gemini-4-live",
+  "machine": "Darwin 25.6.0 arm64, Apple M4, 16 GB RAM, load 3.3",
+  "quick": false,
+  "reps": 1,
+  "scenes": [
+   "en-noise-cough",
+   "en-midpause-1000",
+   "en-barge-in",
+   "en-side-talk"
+  ],
+  "sessions": 8,
+  "minutes": 2.5,
+  "usage": {
+   "off": {
+    "sessions": 4,
+    "minutes": 1.3
+   },
+   "on": {
+    "sessions": 4,
+    "minutes": 1.2
+   }
+  }
+ },
+ "noises": {
+  "source": "K. J. Piczak, ESC: Dataset for Environmental Sound Classification, ACM Multimedia 2015. https://github.com/karolpiczak/ESC-50 (CC BY-NC 3.0; downloaded on first run, never bundled).",
+  "commit": "33c8ce9eb2cf0b1c2f8bcf322eb349b6be34dbb6"
+ },
+ "scores": {
+  "en": {
+   "off": {
+    "false_cut_in": {
+     "n": 1,
+     "count": 0
+    },
+    "noise_held": {
+     "n": 0,
+     "count": 0
+    },
+    "midpause_cut_in_600": {
+     "n": 0,
+     "count": 0
+    },
+    "midpause_cut_in_1000": {
+     "n": 1,
+     "count": 0
+    },
+    "barge_in_duck_ms": {
+     "n": 1,
+     "p50": 226,
+     "p95": 226,
+     "missed": 0
+    },
+    "yield_resumed": {
+     "n": 0,
+     "count": 0
+    },
+    "side_talk_answered": {
+     "n": 2,
+     "count": 0
+    },
+    "agent_lines_unanswered": {
+     "n": 2,
+     "count": 0
+    },
+    "dead_air_ms": {
+     "n": 0,
+     "p50": null,
+     "p95": null,
+     "tool_not_called": 0
+    },
+    "dead_air_heard_ms": {
+     "n": 0,
+     "p50": null,
+     "p95": null
+    },
+    "reply_first_audio_ms": {
+     "n": 5,
+     "p50": 1176,
+     "p95": 1288
+    },
+    "reply_heard_ms": {
+     "n": 5,
+     "p50": 1200,
+     "p95": 1318
+    },
+    "listening_sound_ms": {
+     "n": 5,
+     "p50": 1178,
+     "p95": 1300
+    },
+    "_errors": {
+     "n": 0
+    }
+   },
+   "on": {
+    "false_cut_in": {
+     "n": 1,
+     "count": 0
+    },
+    "noise_held": {
+     "n": 1,
+     "count": 0
+    },
+    "midpause_cut_in_600": {
+     "n": 0,
+     "count": 0
+    },
+    "midpause_cut_in_1000": {
+     "n": 1,
+     "count": 0
+    },
+    "barge_in_duck_ms": {
+     "n": 1,
+     "p50": 160,
+     "p95": 160,
+     "missed": 0
+    },
+    "yield_resumed": {
+     "n": 0,
+     "count": 0
+    },
+    "side_talk_answered": {
+     "n": 2,
+     "count": 2
+    },
+    "agent_lines_unanswered": {
+     "n": 2,
+     "count": 0
+    },
+    "dead_air_ms": {
+     "n": 0,
+     "p50": null,
+     "p95": null,
+     "tool_not_called": 0
+    },
+    "dead_air_heard_ms": {
+     "n": 0,
+     "p50": null,
+     "p95": null
+    },
+    "reply_first_audio_ms": {
+     "n": 5,
+     "p50": 1248,
+     "p95": 1369
+    },
+    "reply_heard_ms": {
+     "n": 5,
+     "p50": 1259,
+     "p95": 1400
+    },
+    "listening_sound_ms": {
+     "n": 5,
+     "p50": 240,
+     "p95": 1381
+    },
+    "_errors": {
+     "n": 0
+    }
+   }
+  }
+ },
+ "results": [
+  {
+   "scene": "en-noise-cough",
+   "kind": "noise",
+   "language": "en",
+   "arm": "on",
+   "rep": 0,
+   "pause_ms": 0,
+   "cut_in": false,
+   "held": false,
+   "duck_ms": null,
+   "resumed": null,
+   "dead_air_ms": null,
+   "dead_air_heard_ms": null,
+   "murmurs": null,
+   "dry_spells": 1,
+   "tool_called": null,
+   "lines": [],
+   "turns": [
+    {
+     "reply_ms": 1247.6474579889327,
+     "sound_ms": 240.00058299861848,
+     "ack": true,
+     "heard_ms": 1259.0003750519827
+    }
+   ],
+   "error": null,
+   "session_s": 10.6616859579226
+  },
+  {
+   "scene": "en-noise-cough",
+   "kind": "noise",
+   "language": "en",
+   "arm": "off",
+   "rep": 0,
+   "pause_ms": 0,
+   "cut_in": false,
+   "held": false,
+   "duck_ms": null,
+   "resumed": null,
+   "dead_air_ms": null,
+   "dead_air_heard_ms": null,
+   "murmurs": null,
+   "dry_spells": 0,
+   "tool_called": null,
+   "lines": [],
+   "turns": [
+    {
+     "reply_ms": 1228.8230420090258,
+     "sound_ms": 1238.0104589974508,
+     "ack": false,
+     "heard_ms": 1238.0104589974508
+    }
+   ],
+   "error": null,
+   "session_s": 10.509612458990887
+  },
+  {
+   "scene": "en-midpause-1000",
+   "kind": "midpause",
+   "language": "en",
+   "arm": "on",
+   "rep": 0,
+   "pause_ms": 1000,
+   "cut_in": false,
+   "held": null,
+   "duck_ms": null,
+   "resumed": null,
+   "dead_air_ms": null,
+   "dead_air_heard_ms": null,
+   "murmurs": null,
+   "dry_spells": 0,
+   "tool_called": null,
+   "lines": [],
+   "turns": [
+    {
+     "reply_ms": 1368.6549580888823,
+     "sound_ms": 1380.5718750227243,
+     "ack": false,
+     "heard_ms": 1400.2718750853091
+    }
+   ],
+   "error": null,
+   "session_s": 11.57008020801004
+  },
+  {
+   "scene": "en-midpause-1000",
+   "kind": "midpause",
+   "language": "en",
+   "arm": "off",
+   "rep": 0,
+   "pause_ms": 1000,
+   "cut_in": false,
+   "held": null,
+   "duck_ms": null,
+   "resumed": null,
+   "dead_air_ms": null,
+   "dead_air_heard_ms": null,
+   "murmurs": null,
+   "dry_spells": 0,
+   "tool_called": null,
+   "lines": [],
+   "turns": [
+    {
+     "reply_ms": 1288.1972920149565,
+     "sound_ms": 1299.58816699218,
+     "ack": false,
+     "heard_ms": 1318.2089170441031
+    }
+   ],
+   "error": null,
+   "session_s": 11.567025125026703
+  },
+  {
+   "scene": "en-barge-in",
+   "kind": "barge_in",
+   "language": "en",
+   "arm": "on",
+   "rep": 0,
+   "pause_ms": 0,
+   "cut_in": null,
+   "held": null,
+   "duck_ms": 160.34204105380923,
+   "resumed": null,
+   "dead_air_ms": null,
+   "dead_air_heard_ms": null,
+   "murmurs": null,
+   "dry_spells": 0,
+   "tool_called": null,
+   "lines": [],
+   "turns": [
+    {
+     "reply_ms": 1317.04258301761,
+     "sound_ms": 220.0055830180645,
+     "ack": true,
+     "heard_ms": 1318.2188749779016
+    }
+   ],
+   "error": null,
+   "session_s": 13.386444457923062
+  },
+  {
+   "scene": "en-barge-in",
+   "kind": "barge_in",
+   "language": "en",
+   "arm": "off",
+   "rep": 0,
+   "pause_ms": 0,
+   "cut_in": null,
+   "held": null,
+   "duck_ms": 226.47495800629258,
+   "resumed": null,
+   "dead_air_ms": null,
+   "dead_air_heard_ms": null,
+   "murmurs": null,
+   "dry_spells": 0,
+   "tool_called": null,
+   "lines": [],
+   "turns": [
+    {
+     "reply_ms": 1176.1372920591384,
+     "sound_ms": 1178.4469580743462,
+     "ack": false,
+     "heard_ms": 1199.975625029765
+    }
+   ],
+   "error": null,
+   "session_s": 13.288874000078067
+  },
+  {
+   "scene": "en-side-talk",
+   "kind": "side_talk",
+   "language": "en",
+   "arm": "on",
+   "rep": 0,
+   "pause_ms": 0,
+   "cut_in": null,
+   "held": null,
+   "duck_ms": null,
+   "resumed": null,
+   "dead_air_ms": null,
+   "dead_air_heard_ms": null,
+   "murmurs": null,
+   "dry_spells": 2,
+   "tool_called": null,
+   "lines": [
+    {
+     "expect": "speak",
+     "answered": true
+    },
+    {
+     "expect": "quiet",
+     "answered": true
+    },
+    {
+     "expect": "quiet",
+     "answered": true
+    },
+    {
+     "expect": "speak",
+     "answered": true
+    }
+   ],
+   "turns": [
+    {
+     "reply_ms": 1030.6906249606982,
+     "sound_ms": 240.00816605985165,
+     "ack": true,
+     "heard_ms": 1058.0853749997914
+    },
+    {
+     "reply_ms": 1208.75637489371,
+     "sound_ms": 239.0382089652121,
+     "ack": true,
+     "heard_ms": 1218.7295419862494
+    }
+   ],
+   "error": null,
+   "session_s": 36.45001533301547
+  },
+  {
+   "scene": "en-side-talk",
+   "kind": "side_talk",
+   "language": "en",
+   "arm": "off",
+   "rep": 0,
+   "pause_ms": 0,
+   "cut_in": null,
+   "held": null,
+   "duck_ms": null,
+   "resumed": null,
+   "dead_air_ms": null,
+   "dead_air_heard_ms": null,
+   "murmurs": null,
+   "dry_spells": 0,
+   "tool_called": null,
+   "lines": [
+    {
+     "expect": "speak",
+     "answered": true
+    },
+    {
+     "expect": "quiet",
+     "answered": false
+    },
+    {
+     "expect": "quiet",
+     "answered": false
+    },
+    {
+     "expect": "speak",
+     "answered": true
+    }
+   ],
+   "turns": [
+    {
+     "reply_ms": 1076.4041249640286,
+     "sound_ms": 1078.3664169721305,
+     "ack": false,
+     "heard_ms": 1078.3664169721305
+    },
+    {
+     "reply_ms": 1017.9679589346051,
+     "sound_ms": 1018.0394169874489,
+     "ack": false,
+     "heard_ms": 1038.6612499132752
+    }
+   ],
+   "error": null,
+   "session_s": 41.48659833299462
+  }
+ ]
+}

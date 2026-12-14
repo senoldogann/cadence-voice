@@ -4,7 +4,9 @@
 
 ``on``: ``VoiceAgent`` exactly as a project would run it (speech gate, Smart Turn, listening
 sounds, soft hand-over, progress lines). ``off``: ``BareGeminiLive``, the same model without
-Cadence. Both get the same canned slow task (the manifest's ``work``) as their tool.
+Cadence. Both get the same canned slow task (the manifest's ``work``) as their tool. ``local``:
+``VoiceAgent.local``, the free on-device engine (no key, no network); it takes no tool, so the
+bench never plays it the work scenes (``cadence.bench.arms``).
 """
 
 from __future__ import annotations
@@ -20,10 +22,9 @@ from ..local.gemini_live import DEFAULT_MODEL, WorkHandler
 from ..local.server import build_app
 from ..locales.live import LiveCopy
 from ..voice import VoiceAgent
+from .arms import ARMS
 from .baseline import BareGeminiLive
 from .manifest import MANIFEST_PATH, Work, load_manifest
-
-ARMS = ("on", "off")
 
 
 def canned_work(work: Work) -> WorkHandler:
@@ -39,6 +40,8 @@ def copy_for(module: str) -> LiveCopy:
 def build_arm_app(
     arm: str, copy: LiveCopy, work: Work, model: str = DEFAULT_MODEL
 ) -> web.Application:
+    if arm == "local":  # takes no tool and no Gemini model: ``work`` and ``model`` are unused
+        return VoiceAgent.local(copy).app()
     handler = canned_work(work)
     if arm == "on":
         return VoiceAgent(copy, work=handler, model=model).app()

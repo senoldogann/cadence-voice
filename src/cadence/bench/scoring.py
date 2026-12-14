@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
-ARM_TITLES = {"off": "Cadence off", "on": "Cadence on"}
+from .arms import ARM_TITLES, UNMEASURED, measures
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,6 +20,7 @@ class Metric:
     unit: str  # "ms" (p50/p95) or "count" (k of n)
     how: str  # "measured" or "simulated", with what that means here
     lower_is_better: bool = True
+    scene_kind: str = ""  # the scene kind this metric comes from, when only that kind feeds it
 
 
 METRICS: tuple[Metric, ...] = (
@@ -28,7 +29,7 @@ METRICS: tuple[Metric, ...] = (
         "noise_held",
         "Noise paused the voice (audible stutter, no cut)",
         "count",
-        "measured: the gate paused the page (`held`), Cadence on only",
+        "measured: the gate paused the page (`held`), Cadence arms only (on, local)",
     ),
     Metric("midpause_cut_in_600", "Cut in at a 0.6 s mid-sentence pause", "count", "measured"),
     Metric("midpause_cut_in_1000", "Cut in at a 1.0 s mid-sentence pause", "count", "measured"),
@@ -52,6 +53,7 @@ METRICS: tuple[Metric, ...] = (
         "Longest silence during an 8 s tool",
         "ms",
         "measured: tool call to the first sound after its result (page murmur not simulated)",
+        scene_kind="work",
     ),
     Metric(
         "dead_air_heard_ms",
@@ -59,6 +61,7 @@ METRICS: tuple[Metric, ...] = (
         "ms",
         "simulated: the page's work murmur and playback cushion replayed from its JavaScript "
         "constants (bench/heard.py)",
+        scene_kind="work",
     ),
     Metric("reply_first_audio_ms", "User stops -> reply first audio", "ms", "measured"),
     Metric(
@@ -126,12 +129,12 @@ def score(results: list[dict[str, Any]]) -> dict[str, dict[str, dict[str, Any]]]
         }
         summary = {
             "false_cut_in": count(flags("noise", "cut_in")),
-            # Only Cadence's gate pauses the page; runs before this field existed lack it.
+            # Only Cadence's gate pauses the page (on and local); runs before this field lack it.
             "noise_held": count(
                 [
                     bool(r["held"])
                     for r in ok
-                    if arm == "on" and r["kind"] == "noise" and r.get("held") is not None
+                    if arm in ("on", "local") and r["kind"] == "noise" and r.get("held") is not None
                 ]
             ),
             "midpause_cut_in_600": count(midpause[600]),
@@ -192,6 +195,25 @@ def cell(metric: Metric, value: dict[str, Any] | None) -> str:
     return text
 
 
+def arm_cell(metric: Metric, arm: str, value: dict[str, Any] | None) -> str:
+    """A table cell: "not measured" when this arm is never asked the metric's scenes, else
+    ``cell``."""
+    if not measures(arm, metric.scene_kind):
+        return "not measured"
+    return cell(metric, value)
+
+
+def unmeasured_note(arm: str) -> str:
+    """One plain sentence on the scene kinds an arm is not asked, for under its table."""
+    reasons = UNMEASURED[arm]
+    kinds = ", ".join(f"`{kind}`" for kind in reasons)
+    why = "; ".join(sorted(set(reasons.values())))
+    return (
+        f"{ARM_TITLES[arm]} is not measured on the {kinds} scenes ({why}): its tool rows read "
+        '"not measured", they are not zero.'
+    )
+
+
 def scorecard_markdown(report: dict[str, Any]) -> str:
     """The Markdown scorecard of a run report (``cli.build_report``)."""
     run = report["run"]
@@ -208,29 +230,37 @@ def scorecard_markdown(report: dict[str, Any]) -> str:
         "Times are p50 / p95. Counts are k of n. Lower is better except where marked (higher).",
     ]
     for language, arms in report["scores"].items():
-        lines += [
-            "",
-            f"## {language}",
-            "",
-            "| Metric | Cadence off | Cadence on | How |",
-            "|---|---|---|---|",
-        ]
+        shown = [arm for arm in ARM_TITLES if arm in arms]
+        header = " | ".join(["Metric", *(ARM_TITLES[arm] for arm in shown), "How"])
+        lines += ["", f"## {language}", "", f"| {header} |", "|" + "---|" * (len(shown) + 2)]
         for metric in METRICS:
             title = metric.title + ("" if metric.lower_is_better else " (higher)")
-            off = cell(metric, arms.get("off", {}).get(metric.name))
-            on = cell(metric, arms.get("on", {}).get(metric.name))
-            lines.append(f"| {title} | {off} | {on} | {metric.how} |")
-        errors = {arm: arms.get(arm, {}).get("_errors", {}).get("n", 0) for arm in ARM_TITLES}
+            cells = [arm_cell(metric, arm, arms[arm].get(metric.name)) for arm in shown]
+            lines.append("| " + " | ".join([title, *cells, metric.how]) + " |")
+        errors = {arm: arms[arm].get("_errors", {}).get("n", 0) for arm in shown}
         if any(errors.values()):
-            lines += [
-                "",
-                f"Scene runs that failed (left out): off {errors['off']}, on {errors['on']}.",
-            ]
+            failed = ", ".join(f"{arm} {errors[arm]}" for arm in shown)
+            lines += ["", f"Scene runs that failed (left out): {failed}."]
+        skipped = report["run"].get("not_measured", {})
+        notes = [unmeasured_note(arm) for arm in shown if arm in skipped]
+        if notes:
+            lines += ["", *notes]
+    used = {arm for arms in report["scores"].values() for arm in arms}
+    lines.append("")
+    if "off" in used:
+        lines += [
+            "Cadence off is the same model through a bare bridge: Google's turn detection, no "
+            "speech gate, no listening sounds, no system instruction.",
+            "",
+        ]
+    if "local" in used:
+        lines += [
+            "Cadence local is the free on-device engine (`VoiceAgent.local`: Apple dictation, "
+            "Gemma 3 4B on MLX, Pocket TTS): no key, nothing leaves this Mac.",
+            "",
+        ]
     lines += [
-        "",
-        "Cadence off is the same model through a bare bridge: Google's turn detection, no speech "
-        "gate, no listening sounds, no system instruction. A virtual microphone (macOS voices, "
-        "ESC-50 noises) plays the user; no room, no echo.",
+        "A virtual microphone (macOS voices, ESC-50 noises) plays the user; no room, no echo.",
         "",
     ]
     return "\n".join(lines)
