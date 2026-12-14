@@ -20,6 +20,8 @@ With adaptive timing enabled, the eight short turns from the original latency sm
 
 In three connections to a running M4 server, preparing the MLX prompt took 1.16–1.56 s per connection. Preparing it once at server startup and copying its attention cache took 1–2 ms per connection. This excludes starting the server and opening dictation. With two simultaneous connections, generating an answer on one left the offsets, keys and values of all 34 layers unchanged on the other and on the server template.
 
+One M4 run with the same virtual microphone covered a held answer. During a story, “Bir saniye bekle.” produced one `pause` and no `resume` or `stop`. “Selin, kapıyı kapatır mısın?” and “Evet, onu da.” then produced no agent caption and left the answer held. “Tamam, devam et.” produced one `resume` and the story went on. “Hayır, masalı bırak. Bir saat kaç dakikadır?” produced one `stop` and the answer “Altmış dakika.” with its first packet at 614 ms. Asked what it had said last, the model quoted the part that had been played. This is one scripted conversation, not an error rate.
+
 ## 1. Replay scenarios (every commit, milliseconds, no keys)
 
 A scenario is a timed event stream plus expectations:

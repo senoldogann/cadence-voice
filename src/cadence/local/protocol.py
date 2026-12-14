@@ -63,6 +63,11 @@ def listening(rules: dict[str, Any]) -> str:
     return encode(type="listening", **rules)
 
 
+def pause() -> str:
+    """The user explicitly asked to wait. Keep queued audio until resume or stop."""
+    return encode(type="pause")
+
+
 def resume() -> str:
     """The voice that paused Dot was a backchannel or a noise: Dot goes on where it was."""
     return encode(type="resume")

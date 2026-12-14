@@ -161,6 +161,7 @@ class Conversation:
         self._reading: asyncio.Task[None] | None = None
         self._finish: asyncio.Task[None] | None = None
         self._transcript_event = asyncio.Event()
+        self._reply_id: int | None = None
         self._reply_text = ""  # the text the current reply was started on
         self._reply_alive = False
         self._turn_ended_at: float | None = None
@@ -449,13 +450,34 @@ class Conversation:
 
     # --- the end of a turn -------------------------------------------------------------------
 
+    async def _keep_answer(self, ended_at: float, text: str) -> bool:
+        """Keep playback intact for a pause, a request to continue or a listener response."""
+        aside = self._coordinator.aside_reason(ended_at, text)
+        if self._listening.requests_pause(text):
+            await self._session.wait_for_user()
+        elif self._listening.requests_resume(text):
+            await self._session.resume()
+        elif aside is not None or self._listening.is_continuer(text):
+            if aside is not None:
+                self._coordinator.handle(UserTurnCommitted(t=ended_at, text=text))
+            if not self._session.waiting:
+                await self._session.resume()
+        else:
+            return False
+        await self._session.send(protocol.caption("user", text, final=True))
+        await self._session.send(
+            protocol.state("listening" if self._session.waiting else "speaking")
+        )
+        self._reset_turn()
+        return True
+
     async def _finish_turn(self, ended_at: float) -> None:
         text_now = self._turn.text()
         if not text_now:
             await self._wait_for_finals()  # nothing heard yet: dictation may still produce it
             text_now = self._turn.text()
         if not text_now:
-            if self._session.held:
+            if self._session.held and not self._session.waiting:
                 await self._session.resume()
                 await self._session.send(protocol.state("speaking"))
             self._reset_turn()
@@ -474,16 +496,15 @@ class Conversation:
         final = self._turn.text() or text_now
         quiet = self._coordinator.stay_silent(ended_at, final)
         if self._session.held:
-            aside = self._coordinator.aside_reason(ended_at, final)
-            if self._listening.is_continuer(final) or aside is not None:
-                if aside is not None:
-                    self._coordinator.handle(UserTurnCommitted(t=ended_at, text=final))
-                await self._session.resume()
-                await self._session.send(protocol.caption("user", final, final=True))
-                await self._session.send(protocol.state("speaking"))
-                self._reset_turn()
+            if await self._keep_answer(ended_at, final):
                 return
-            await self._session.interrupt()
+            cut = await self._session.interrupt()
+            if (
+                cut is not None
+                and cut.speech_id == self._reply_id
+                and isinstance(self._brain, MlxBrain)
+            ):
+                await self._brain.keep_heard(cut.spoken_text)
             self._coordinator.handle(UserSpeechStarted(t=self._overlap_at))
             self._coordinator.handle(UserSpeechEnded(t=ended_at))
         actions = self._coordinator.handle(UserTurnCommitted(t=ended_at, text=final))
@@ -577,7 +598,7 @@ class Conversation:
         self._started = (text, tuple(notes))
         self._reply_text = text
         self._coordinator.handle(AgentStateChanged(t=self._clock(), state="thinking"))
-        await self._session.speak(self._pieces(text, notes))
+        self._reply_id = await self._session.speak(self._pieces(text, notes))
         self._reply_alive = True  # after ``speak``: it cancels the reply it replaces
 
     async def _pieces(self, text: str, notes: list[str]) -> AsyncIterator[str]:

@@ -8,7 +8,7 @@ It ships with **Turkish** as the flagship language and **English**, and a langua
 
 From this checkout, run `make voice` on macOS with Turkish dictation and the Swift compiler available. The first run downloads Gemma, Pocket TTS Turkish and Smart Turn v3.2 (8.7 MB for Smart Turn). Speech recognition, replies and speech synthesis run on the Mac without an API key.
 
-Try pausing for a second in the middle of a sentence. Dot listens to the intonation before taking the turn. During an answer, try a short “evet”, then “dur”. The first lets the speaker continue and the second discards the queued answer. After a clear request to someone in the room, short follow-ups such as “evet, onu da” can pass without a reply for up to eight seconds. Say “Dot” to address the assistant again. This uses the transcript and can miss ambiguous speech. See [the local evaluation](docs/EVALUATION.md#local-turkish-overlap).
+Try pausing for a second in the middle of a sentence. Dot listens to the intonation before taking the turn. During an answer, try a short “evet”, then “dur”. The first lets the speaker continue and the second discards the queued answer. “Bir saniye bekle” holds the answer where it is: you can talk to someone else, and “tamam, devam et” picks it up from the same word, while a new request replaces it. After a clear request to someone in the room, short follow-ups such as “evet, onu da” can pass without a reply for up to eight seconds. Say “Dot” to address the assistant again. This uses the transcript and can miss ambiguous speech. See [the local evaluation](docs/EVALUATION.md#local-turkish-overlap).
 
 ## Try Gemini Live in 2 minutes
 

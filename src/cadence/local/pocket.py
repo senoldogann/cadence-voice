@@ -5,7 +5,8 @@ The package (``pip install pocket-tts-turkish``, Apache-2.0 code, CC-BY-4.0 weig
 only when a voice is first needed, so the rest of Cadence works without it. Measured on an Apple M4
 (``docs/research/local-voice/tts-natural-A.md``): first audio 70 to 220 ms, about 1.2 GB of memory.
 
-One model, one synthesis at a time: a second ``synthesize`` waits for the first to end or stop.
+One worker runs the model serially. Each piece has a separate output queue, so a listener who
+pauses playback does not block the next connection after the worker finishes that piece.
 """
 
 from __future__ import annotations
@@ -77,16 +78,15 @@ class PocketTurkishTTS:
         self._model: _Model | None = None
         # One thread: the model is not re-entrant, and a single busy core keeps the Mac usable.
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pocket-tts")
-        self._lock = asyncio.Lock()
 
     async def warm_up(self) -> None:
         """Load the model and render one short word, so the first real answer is not 400 ms late."""
-        async with self._lock, contextlib.aclosing(self._run(_WARM_UP_TEXT)) as pieces:
+        async with contextlib.aclosing(self._run(_WARM_UP_TEXT)) as pieces:
             async for _ in pieces:
                 pass
 
     async def synthesize(self, text: str) -> AsyncIterator[bytes]:
-        async with self._lock, contextlib.aclosing(self._run(text)) as pieces:
+        async with contextlib.aclosing(self._run(text)) as pieces:
             async for chunk in pieces:
                 yield chunk
 
@@ -97,6 +97,8 @@ class PocketTurkishTTS:
 
         def pump() -> None:
             try:
+                if stop.is_set():
+                    return  # cancelled while queued behind another connection
                 if self._model is None:
                     self._model = self._loader()
                 if self._model.sample_rate != protocol.SPEAKER_RATE:

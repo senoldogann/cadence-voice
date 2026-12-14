@@ -453,3 +453,60 @@ def test_listening_marker_keeps_both_syllables_and_the_pause_between_them() -> N
     syllable = np.full(protocol.SPEAKER_RATE // 8, 4000, dtype="<i2").tobytes()
     sound = syllable + quiet * 12 + syllable
     assert trim_marker(quiet * 18 + sound + quiet * 54) == quiet * 3 + sound + quiet * 6
+
+
+async def test_explicit_wait_survives_side_talk_until_the_user_resumes_the_same_audio() -> None:
+    lines = [
+        "Bir saniye bekle",
+        "Selin kapıyı kapatır mısın",
+        "Evet onu da",
+        "Evet",
+        "Tamam devam et",
+    ]
+    brain = FakeBrain("This must never be generated.")
+    scores = ([SPEECH] * 8 + [QUIET] * 14) * len(lines)
+    conversation, wire, _ = build(FakeSTT(lines, delay=0), brain, scores)
+    await conversation.start()
+    try:
+        await conversation.session.say("Bir zamanlar bir çocuk varmış.")
+        await until(lambda: conversation.session.playing)
+        await feed(conversation, 22)
+        await until(lambda: wire.count("caption") == 1)
+        assert wire.count("pause") == 1
+        await asyncio.sleep(0.15)  # longer than the entire queued clip
+        await feed(conversation, 22)
+        await until(lambda: wire.count("caption") == 2)
+        await feed(conversation, 22)
+        await until(lambda: wire.count("caption") == 3)
+        await feed(conversation, 22)
+        await until(lambda: wire.count("caption") == 4)
+        assert conversation.session.held
+        assert not wire.count("resume")
+        await feed(conversation, 22)
+        await until(lambda: wire.count("resume") == 1)
+        assert wire.count("audio") == 1
+        assert wire.count("stop") == 0
+        assert not brain.calls
+    finally:
+        await conversation.aclose()
+
+
+async def test_a_real_request_replaces_a_paused_answer_even_with_a_resume_prefix() -> None:
+    question = "Devam et demedim, başka bir konu konuşalım."
+    brain = FakeBrain("Olur.")
+    scores = ([SPEECH] * 8 + [QUIET] * 14) * 2
+    conversation, wire, _ = build(FakeSTT(["Dot, bekle.", question], delay=0), brain, scores)
+    await conversation.start()
+    try:
+        await conversation.session.say("Masal başlıyor.")
+        await until(lambda: conversation.session.playing)
+        await feed(conversation, 22)
+        await until(lambda: wire.count("caption") == 1)
+        assert conversation.session.held
+        await feed(conversation, 22)
+        await until(lambda: wire.count("speech") == 4)
+        assert wire.count("stop") == 1
+        assert wire.count("resume") == 0
+        assert [line for line, _ in brain.calls] == [question]
+    finally:
+        await conversation.aclose()

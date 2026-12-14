@@ -10,6 +10,11 @@ _SECONDS = {"hafta": 604800, "gün": 86400, "saat": 3600, "dakika": 60, "saniye"
 _UNITS = "|".join(_SECONDS)
 _ONES = ("", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz")
 _TENS = ("", "on", "yirmi", "otuz", "kırk", "elli", "altmış", "yetmiş", "seksen", "doksan")
+# Dictation often omits the punctuation between a topic switch and the new question.
+_DISMISSAL = re.compile(
+    r"^(?:(?:hayır|yok)[, ]+)?(?:(?:masalı|hik[aâ]yeyi|onu|bunu|o konuyu) )?"
+    r"(?:bırak|boş ?ver|geç|vazgeçtim)[.!?, ]+"
+)
 _QUESTION = re.compile(
     rf"(?:dot[, ]+)?([0-9]{{1,3}}|[a-zçğıöşü]+) ({_UNITS})(?:da|de|te|ta)? kaç ({_UNITS})"
     r"(?:(?:dir|dır|dür|tir)| (?:var|eder))?[?.!]*"
@@ -42,7 +47,8 @@ def _spoken(value: int) -> str:
 
 def duration_answer(text: str) -> str | None:
     """Only convert complete requests with an exact whole-unit result."""
-    match = _QUESTION.fullmatch(" ".join(turkish_lower(text).split()))
+    line = " ".join(turkish_lower(text).split())
+    match = _QUESTION.fullmatch(_DISMISSAL.sub("", line))
     if match is None:
         return None
     amount, source, target = match.groups()
