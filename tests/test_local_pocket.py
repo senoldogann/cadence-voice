@@ -108,3 +108,18 @@ def test_cloud_audio_at_another_rate_is_brought_to_the_speaker_rate() -> None:
     assert len(to_speaker_rate(one_second_16k, 16_000)) == protocol.SPEAKER_RATE * 2
     same = bytes(100)
     assert to_speaker_rate(same, protocol.SPEAKER_RATE) is same
+
+
+async def test_paused_playback_does_not_block_another_connection() -> None:
+    model = FakeModel(pieces=4)
+    tts = PocketTurkishTTS(loader=lambda: model)
+    paused = tts.synthesize("Once upon a time.")
+    try:
+        first = await anext(paused)
+        async with asyncio.timeout(2):
+            other = [chunk async for chunk in tts.synthesize("Good morning.")]
+        assert [first, *[chunk async for chunk in paused]] == other
+        assert len(other) == 4
+    finally:
+        await paused.aclose()
+        await tts.aclose()

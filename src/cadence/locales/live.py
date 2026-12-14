@@ -14,7 +14,15 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from .room import CONTINUERS, PHYSICAL_REQUEST, REPORTED_SPEECH, ROOM_FOLLOWUP, STOP_REQUEST
+from .room import (
+    CONTINUERS,
+    PAUSE_REQUEST,
+    PHYSICAL_REQUEST,
+    REPORTED_SPEECH,
+    RESUME_REQUEST,
+    ROOM_FOLLOWUP,
+    STOP_REQUEST,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,14 +71,27 @@ class Listening:
             and all(word in CONTINUERS for word in words)
         )
 
-    def requests_silence(self, text: str) -> bool:
-        """Only a standalone stop command silences the assistant."""
-        if not self.locale.startswith("tr"):
-            return False
+    def _command(self, text: str) -> str:
         line = self._lower(text)
         for name in self.names:
             line = re.sub(rf"^{re.escape(self._lower(name))}\W+", "", line)
-        return bool(_python_pattern(STOP_REQUEST).fullmatch(line))
+        return line
+
+    def requests_pause(self, text: str) -> bool:
+        return bool(
+            self.locale.startswith("tr") and re.fullmatch(PAUSE_REQUEST, self._command(text))
+        )
+
+    def requests_resume(self, text: str) -> bool:
+        return bool(
+            self.locale.startswith("tr") and re.fullmatch(RESUME_REQUEST, self._command(text))
+        )
+
+    def requests_silence(self, text: str) -> bool:
+        """A standalone stop or wait command needs no spoken acknowledgement."""
+        return self.requests_pause(text) or bool(
+            self.locale.startswith("tr") and re.fullmatch(STOP_REQUEST, self._command(text))
+        )
 
     def stay_silent(self, text: str) -> bool:
         """Do not generate an audible answer to an aside or a request for quiet."""

@@ -174,6 +174,9 @@ async def test_exact_durations_keep_context_and_leave_other_questions_to_the_mod
     engine = FakeEngine(["A normal reply."])
     brain = MlxBrain(engine)
     try:
+        assert await collect(brain, "Hayır, masalı bırak. 1 saat kaç dakikadır?") == [
+            "Altmış dakika."
+        ]
         assert await collect(brain, "1 saat kaç dakikadır") == ["Altmış dakika."]
         assert await collect(brain, "Bir haftada kaç gün var?") == ["Yedi gün."]
         assert await collect(brain, "Dot, iki gün kaç saniye eder?") == [
@@ -199,5 +202,19 @@ async def test_a_revised_prefix_is_trimmed_without_becoming_a_turn() -> None:
             "Please tell me about Tuesday",
             "The actual answer.",
         ]
+    finally:
+        await brain.aclose()
+
+
+async def test_an_interrupted_reply_drops_unheard_words_from_the_next_prompt() -> None:
+    engine = FakeEngine(["İlk cümle bu. İkincisi henüz duyulmadı.", "Dinliyorum."])
+    brain = MlxBrain(engine)
+    try:
+        await collect(brain, "Bir örnek ver.")
+        await brain.keep_heard("İlk cümle")
+        await collect(brain, "Bir dakika, başka bir şey soracağım.")
+        prompt = "".join(map(chr, engine.cache))
+        assert "<assistant>İlk cümle</>" in prompt
+        assert "duyulmadı" not in prompt
     finally:
         await brain.aclose()

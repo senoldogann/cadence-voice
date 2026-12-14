@@ -57,6 +57,27 @@ const report = (extra) => console.log(JSON.stringify({
   module: seen.contexts.length ? seen.contexts[0].module : null,
   tracksStopped: seen.tracksStopped, closes: seen.closes, micRequests: seen.micRequests, ...extra }));
 const scenarios = {
+  async explicit_pause() {
+    const voice = CadenceVoice({});
+    await voice.start();
+    const timers = new Set();
+    globalThis.setTimeout = (fn) => { timers.add(fn); return fn; };
+    globalThis.clearTimeout = (fn) => timers.delete(fn);
+    const player = seen.worklets.find((item) => item.name === 'speaker-player');
+    const mic = seen.worklets.find((item) => item.name === 'mic-capture');
+    const messages = [];
+    player.port.postMessage = (data) => messages.push(data);
+    player.port.onmessage({data: {queued: 100, level: 0}});
+    const receive = (msg) => seen.sockets[0].onmessage({data: JSON.stringify(msg)});
+    receive({type:'turns', own:true});
+    receive({type:'gate', open:true});
+    receive({type:'pause'});
+    mic.port.onmessage({data: new Int16Array(320).fill(4000).buffer});
+    for (const fn of timers) fn();
+    const during = messages.slice();
+    receive({type:'resume'});
+    report({during, messages});
+  },
   async denied_then_retried() {
     micAnswers = ['deny', 'allow'];
     const voice = CadenceVoice({});
@@ -333,3 +354,10 @@ def test_each_new_socket_sends_its_own_ticket_first() -> None:
     seen = play("each_socket_sends_its_own_ticket_first")
     assert seen["first"] == ["t1", '{"type":"hello"}']
     assert seen["second"] == ["t2", '{"type":"hello"}']
+
+
+@needs_node
+def test_an_explicit_pause_prevents_the_quiet_timer_from_restarting_speech() -> None:
+    seen = play("explicit_pause")
+    assert seen["during"] == [{"pause": True}]
+    assert seen["messages"] == [{"pause": True}, {"resume": True}]

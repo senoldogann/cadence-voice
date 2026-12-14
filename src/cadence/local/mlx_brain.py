@@ -328,6 +328,16 @@ class MlxBrain:
                     self._background.add(task)
                     task.add_done_callback(self._background.discard)
 
+    async def keep_heard(self, spoken_text: str) -> None:
+        """Replace the last generated answer with the portion estimated to have played.
+
+        The next prompt goes through _advance, which trims the mismatched cache suffix.
+        Serialize with compaction so a worker cannot rewrite the history under us.
+        """
+        async with self._lock:
+            if self._history and self._history[-1]["role"] == "assistant":
+                self._history[-1] = {"role": "assistant", "content": spoken_text}
+
     async def _compact_when_idle(self) -> None:
         """Cut the conversation back and re-read what is kept while nobody is waiting."""
         async with self._lock:  # a turn that starts meanwhile waits for it, which is rare

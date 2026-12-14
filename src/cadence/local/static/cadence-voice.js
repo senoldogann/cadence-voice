@@ -29,7 +29,8 @@
 // (speech_gate.py, Silero VAD): the model hears nothing until it is sure. When it opens while the
 // agent speaks, the voice pauses (60 ms fade, nothing dropped). The server then says `stop` (a
 // real turn) or `resume` (a "hı hı" or a cough: the voice steps back to the last word gap and goes
-// on). If neither comes, the voice comes back after resumeMs() of quiet: 2.5 s as a safety net
+// on). An explicit `pause` waits for a decision. Otherwise resumeMs() of quiet brings the voice
+// back after 2.5 s as a safety net
 // when the server decides, 0.7 s when Google does (it only ever says `stop`).
 (function (global) {
 'use strict';
@@ -168,7 +169,7 @@ function CadenceVoice(options = {}) {
     let sum = 0;
     for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
     const rms = Math.sqrt(sum / samples.length) / 32768;
-    const echoing = playerBusy || performance.now() - lastPlayAt < TAIL_MS;
+    const echoing = (playerBusy && !held) || performance.now() - lastPlayAt < TAIL_MS;
     const speaker = speakerLevel();
     const echo = coupling * speaker;
     const threshold = Math.max(0.015, floor * 3, echoing ? echo * ECHO_MARGIN : 0);
@@ -348,6 +349,12 @@ function CadenceVoice(options = {}) {
       if (message.type === 'working') { working = message.on; if (working) { workMurmurs = 0; lastWorkSoundAt = 0; } }
       if (message.type === 'progress') lastProgressAt = performance.now();
       if (message.type === 'speech' && message.phase === 'start') { ackedThisTurn = false; spokeFrom = 0; userText = ''; }
+      if (message.type === 'pause') {
+        // An explicit wait outlives the noise timer and any further microphone frames.
+        clearTimeout(holdTimer);
+        gateOpen = false;
+        if (!held) { held = true; player.port.postMessage({ pause: true }); }
+      }
       if (message.type === 'resume') { clearTimeout(holdTimer); resumeVoice(); }
       if (message.type === 'stop') { clearTimeout(holdTimer); held = false; player.port.postMessage({ stop: true }); }
       else if (message.type === 'speech' && message.phase === 'start') speechId = message.id;
@@ -369,6 +376,8 @@ function CadenceVoice(options = {}) {
     voice = name || '';
     if (starting) await starting.catch(() => {}); // a start in flight opens in the old voice
     if (!ws) return;
+    clearTimeout(holdTimer);
+    held = false; gateOpen = false;
     player.port.postMessage({ stop: true });
     await connect();
   }

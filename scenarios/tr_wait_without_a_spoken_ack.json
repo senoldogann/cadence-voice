@@ -1,0 +1,23 @@
+{
+  "name": "tr_wait_without_a_spoken_ack",
+  "description": "Stay quiet for a standalone pause, but allow a question about the phrase.",
+  "locale": "tr",
+  "seed": 1,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 1.0, "text": "Dot, biraz bekle lütfen.", "final": true},
+    {"type": "user_speech_ended", "t": 1.1},
+    {"type": "user_turn_committed", "t": 1.2, "text": "Dot, biraz bekle lütfen."},
+    {"type": "user_speech_started", "t": 3.0},
+    {"type": "user_speech_ended", "t": 4.0},
+    {"type": "user_turn_committed", "t": 4.1, "text": "Biraz bekle nasıl denir?"}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 0
+    },
+    "reasons": {
+      "quiet_requested": 2
+    }
+  }
+}

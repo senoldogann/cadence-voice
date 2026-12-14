@@ -76,6 +76,22 @@ SCENARIOS: list[dict] = [
         },
     },
     {
+        "name": "tr_wait_without_a_spoken_ack",
+        "description": "Stay quiet for a standalone pause, but allow a question about the phrase.",
+        "locale": "tr",
+        "seed": 1,
+        "events": [
+            started(0.0),
+            clause(1.0, "Dot, biraz bekle lütfen."),
+            ended(1.1),
+            commit(1.2, "Dot, biraz bekle lütfen."),
+            started(3.0),
+            ended(4.0),
+            commit(4.1, "Biraz bekle nasıl denir?"),
+        ],
+        "expect": {"counts": {"backchannel": 0}, "reasons": {"quiet_requested": 2}},
+    },
+    {
         "name": "tr_room_followup_across_turns",
         "description": "A short follow-up stays with the person in the room until Dot is called.",
         "locale": "tr",

@@ -79,6 +79,7 @@ class Session:
         self._playback_ready = asyncio.Event()
         self._playback_ready.set()
         self._held_s = 0.0
+        self._waiting = False
         # The speech now playing: (start, seconds) of every chunk, and (text, seconds) per piece.
         self._chunks: list[tuple[float, float]] = []
         self._pieces: list[tuple[str, float]] = []
@@ -101,9 +102,20 @@ class Session:
     def held(self) -> bool:
         return self._paused_at is not None
 
+    @property
+    def waiting(self) -> bool:
+        """The user asked to keep this answer paused across turns."""
+        return self._waiting
+
+    async def wait_for_user(self) -> None:
+        if self.held and not self._waiting:
+            self._waiting = True
+            await self._send_text(protocol.pause())
+
     async def resume(self) -> None:
         if self._paused_at is None:
             return
+        self._waiting = False
         self._held_s += self._clock() - self._paused_at
         self._paused_at = None
         await self._send_text(protocol.resume())
@@ -181,7 +193,7 @@ class Session:
         return self._detector.continuous_speech_s >= self._confirm_s
 
     async def _on_event(self, event: VadEvent) -> None:
-        if event.kind == "start" and self._audible:
+        if event.kind == "start" and self._audible and not self.waiting:
             if self._confirm_s <= 0:
                 await self._yield_floor()
                 self._deliver(event)
@@ -240,6 +252,7 @@ class Session:
         try:
             async for text in pieces:
                 piece_s = 0.0
+                await self._playback_ready.wait()
                 async for chunk in self._synth.synthesize(text):
                     await self._playback_ready.wait()
                     if not started:
@@ -282,6 +295,7 @@ class Session:
             await self._send_text(protocol.stop())  # before anything else: it is the urgent part
             self._free_at = 0.0  # the client dropped its queue, clips included
             if self.held:
+                self._waiting = False
                 self._paused_at = None
                 self._playback_ready.set()
                 await self._send_text(protocol.gate(is_open=False))

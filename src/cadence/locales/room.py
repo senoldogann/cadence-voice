@@ -35,9 +35,20 @@ ROOM_FOLLOWUP = (
 # Only complete, standalone requests for silence. A longer correction needs
 # an answer, even when it begins with the same word.
 STOP_REQUEST = (
-    r"^(?:dur(?:[ ,]+dur)?|durdur|sus|sessiz ol|konuşmayı bırak|bir saniye bekle"
+    r"^(?:dur(?:[ ,]+dur)?|durdur|sus|sessiz ol|konuşmayı bırak"
     r"|sana (?:söylemedim|demedim|sormadım)|seninle konuşmuyorum)"
     r"(?:[ ,]+lütfen)?[.!?…]*$"
+)
+
+# Match the entire command. Reported speech or a correction must reach the brain.
+PAUSE_REQUEST = (
+    r"(?:lütfen[ ,]+)?(?:(?:bir|1|bi) (?:saniye|dakika)(?:[ ,]+bekle)?|"
+    r"(?:biraz )?bekle(?:r misin)?|beklet|duraklat)(?:[ ,]+lütfen)?[.!?…]*"
+)
+RESUME_REQUEST = (
+    r"(?:(?:tamam|peki|hadi|şimdi|lütfen)[ ,]+)*(?:kaldığın yerden )?"
+    r"(?:devam(?: et| edebilirsin| eder misin)?|anlatmaya devam et|seni dinliyorum)"
+    r"(?:[ ,]+lütfen)?[.!?…]*"
 )
 
 # A negative response can be a correction, even when it is just one word.
