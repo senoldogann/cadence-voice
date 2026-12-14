@@ -1,0 +1,23 @@
+{
+  "name": "en_wait_without_a_spoken_ack",
+  "description": "Hold on is a pause, but a question about the phrase is answered.",
+  "locale": "en",
+  "seed": 1,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_speech_ended", "t": 1.0},
+    {"type": "user_turn_committed", "t": 1.1, "text": "Hold on a second."},
+    {"type": "user_speech_started", "t": 3.0},
+    {"type": "user_speech_ended", "t": 5.0},
+    {"type": "user_turn_committed", "t": 5.1, "text": "how do you say hold on a second in French"}
+  ],
+  "expect": {
+    "counts": {
+      "opener": 1
+    },
+    "reasons": {
+      "quiet_requested": 1,
+      "cold_start": 1
+    }
+  }
+}

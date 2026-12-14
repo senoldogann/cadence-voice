@@ -41,6 +41,7 @@ from ..events import (
 )
 from ..locales import TURKISH, listening_for
 from ..locales.base import Locale
+from ..locales.live import Listening
 from ..markers import PRERENDERED_FUNCTIONS, MarkerFunction
 from ..settings import Settings
 from . import protocol
@@ -116,6 +117,7 @@ class Conversation:
         detector: SpeechDetector,
         settings: Settings | None = None,
         locale: Locale | None = None,
+        listening: Listening | None = None,
         clips: ClipBank | None = None,
         clock: Callable[[], float] = time.monotonic,
         speculative: bool = True,
@@ -129,9 +131,12 @@ class Conversation:
         self._cfg = settings or local_settings()
         self._speculative = speculative
         self._locale = locale or local_locale()
-        self._listening = listening_for(self._locale)
+        self._listening = listening or listening_for(self._locale)
         self._coordinator = TurnCoordinator(
-            self._cfg, self._locale, backchannel_audio_ready=bool(len(self._clips))
+            self._cfg,
+            self._locale,
+            backchannel_audio_ready=bool(len(self._clips)),
+            listening=self._listening,
         )
         self._raw_send_bytes = send_bytes
         self._clip_sending = False

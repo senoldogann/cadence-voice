@@ -36,6 +36,24 @@ LISTENING = Listening(
         "what why how who whom whose where when which what's how's who's isn't aren't".split()
     ),
     question_suffix="",
+    # Only complete, standalone commands: "stop, that's wrong, I meant Tuesday" needs an answer.
+    stop_request=(
+        r"^(?:(?:please|okay|ok)[ ,]+)?(?:stop(?: talking)?|be quiet|quiet|shush|shut up"
+        r"|enough|that's enough|i wasn't talking to you|not you|i'm not talking to you)"
+        r"(?:[ ,]+please)?[.!?…]*$"
+    ),
+    pause_request=(
+        r"(?:please[ ,]+)?(?:(?:hold on|hang on|wait)(?: a (?:second|sec|moment|minute))?"
+        r"|(?:just )?(?:a|one) (?:second|sec|moment|minute)|pause)(?:[ ,]+please)?[.!?…]*"
+    ),
+    resume_request=(
+        r"(?:(?:ok|okay|alright|all right|now|please|yes|so)[ ,]+)*"
+        r"(?:go on|go ahead|continue|carry on|keep going|you can continue|i'm listening)"
+        r"(?:[ ,]+please)?[.!?…]*"
+    ),
+    continuers=tuple(
+        "yeah yes yep yup ok okay mhm mm hmm uh-huh right sure alright exactly true".split()
+    ),
 )
 
 ADDRESSEE_PROMPT = """\

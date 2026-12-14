@@ -907,6 +907,37 @@ SCENARIOS: list[dict] = [
         ],
         "expect": {"counts": {"opener": 1}, "reasons": {"cold_start": 1}},
     },
+    {
+        "name": "en_stop_command_needs_no_spoken_ack",
+        "description": "A standalone English request for silence gets no opener and drops the resume.",
+        "locale": "en",
+        "seed": 1,
+        "events": [
+            interrupted(0.0, "First let's go through this step together, and then"),
+            started(0.1),
+            ended(0.9),
+            commit(1.0, "Stop, please."),
+            started(2.0),
+            ended(4.0),
+            commit(4.1, "can you summarize tomorrow's meeting for me"),
+        ],
+        "expect": {"notes": [], "reasons": {"quiet_requested": 1, "cold_start": 1}},
+    },
+    {
+        "name": "en_wait_without_a_spoken_ack",
+        "description": "Hold on is a pause, but a question about the phrase is answered.",
+        "locale": "en",
+        "seed": 1,
+        "events": [
+            started(0.0),
+            ended(1.0),
+            commit(1.1, "Hold on a second."),
+            started(3.0),
+            ended(5.0),
+            commit(5.1, "how do you say hold on a second in French"),
+        ],
+        "expect": {"counts": {"opener": 1}, "reasons": {"quiet_requested": 1, "cold_start": 1}},
+    },
 ]
 
 
