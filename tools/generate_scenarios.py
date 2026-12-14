@@ -55,6 +55,45 @@ CLAUSE = "dün akşam arkadaşımla buluşmaya gittim"
 SCENARIOS: list[dict] = [
     # ------------------------------------------------------------------ Turkish: backchannels
     {
+        "name": "tr_stop_command_needs_no_spoken_ack",
+        "description": "A standalone request for silence clears the pending continuation.",
+        "locale": "tr",
+        "seed": 1,
+        "events": [
+            interrupted(0.0, "Önce bu adımı birlikte yapalım, sonra"),
+            started(0.1),
+            clause(0.8, "Dot, dur!"),
+            ended(0.9),
+            commit(1.0, "Dot, dur!"),
+            started(2.0),
+            ended(3.0),
+            commit(3.1, "Nasılsın?"),
+        ],
+        "expect": {
+            "counts": {"backchannel": 0, "opener": 0},
+            "notes": [],
+            "reasons": {"quiet_requested": 2},
+        },
+    },
+    {
+        "name": "tr_room_conversation_then_direct_address",
+        "description": "Stay quiet across a second sentence to a child, then listen again when called.",
+        "locale": "tr",
+        "seed": 1,
+        "events": [
+            started(0.0),
+            clause(4.0, "Oğlum, ayakkabılarını giy artık."),
+            clause(6.0, "Servis birazdan kapıya gelir."),
+            limit(7.0),
+            clause(8.0, "Dot, bugün işten erken çıktım"),
+            ended(9.0),
+        ],
+        "expect": {
+            "counts": {"backchannel": 1, "takeover": 0},
+            "reasons": {"side_talk": 3, "clause_boundary": 1},
+        },
+    },
+    {
         "name": "tr_long_story_gets_sparse_backchannels",
         "description": "A 12 s story: quiet 'mm-hmm' at spaced-out clause boundaries, never in a burst; "
         "short STT segments are accumulated into one clause.",

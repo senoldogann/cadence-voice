@@ -2,6 +2,12 @@
 
 "More human" is only a claim until it is measured. Cadence measures behavior at three levels.
 
+## Local Turkish overlap
+
+For a keyless check on macOS, run `uv run python -m cadence.local --port 18781` and then `uv run python local/bench_loop_e2e.py --port 18781`. The interruption metric ends at the playback pause request. It excludes the speaker fade and the time dictation needs to decide whether to resume. Count the first audio of a reply separately from any prerecorded opener.
+
+A virtual microphone smoke test on an M4 used the macOS Yelda voice, Apple dictation, Gemma 3 4B and Pocket TTS Turkish. Three household asides produced no audio. The next three requests received first reply audio after 1,254, 1,627 and 2,024 ms. Two openers arrived at 181 and 231 ms. During the story, the client received pause requests after 186 ms for “evet” and 208 ms for “dur”, followed by resume and stop respectively. This small sample missed the local speed targets. It did not measure room echo, human perception or a live cloud session.
+
 ## 1. Replay scenarios (every commit, milliseconds, no keys)
 
 A scenario is a timed event stream plus expectations:

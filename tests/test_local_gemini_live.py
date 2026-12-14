@@ -134,6 +134,12 @@ async def test_the_users_new_words_open_the_next_answer() -> None:
     await conversation._handle({"serverContent": {"interrupted": True}})
     await conversation._handle({"serverContent": {"inputTranscription": {"text": "dur"}}})
     await conversation._handle({"serverContent": {"modelTurn": {"parts": [audio()]}}})
+    assert page.audio == 0  # a standalone stop does not invite a spoken confirmation
+    await conversation._handle({"serverContent": {"turnComplete": True}})
+    await conversation._handle(
+        {"serverContent": {"inputTranscription": {"text": "Dur, saat kaç?"}}}
+    )
+    await conversation._handle({"serverContent": {"modelTurn": {"parts": [audio()]}}})
     assert page.audio > 0
     assert page.events[-2:] == ["speech:start", "pcm"]
 

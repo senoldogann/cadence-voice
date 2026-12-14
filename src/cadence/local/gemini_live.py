@@ -64,6 +64,9 @@ GOES_ON_S = 2.0
 # YIELD_DISMISS_MS before that was a "hı hı", "evet" or a cough, and Dot goes on from the last
 # word gap. A single short word ("dur.") is taken for a backchannel too.
 YIELD_CONFIRM_MS = 600
+# A sustained second run of confident speech can yield sooner. Keep the longer
+# path for hesitant speech and never treat the release silence as evidence.
+YIELD_STRONG_MS = 320
 YIELD_DISMISS_MS = 300
 YIELD_MAX_MS = 2000
 PAGE_BUSY_S = 0.3  # the page reported playing this recently: Dot is still audible
@@ -408,10 +411,11 @@ class GeminiLiveConversation:
                 self._contest_ms, self._contest_audio = None, []
                 await self._send_text(protocol.resume())
                 return
-            still_talking = gated.quiet_ms < 150
-            if self._contest_ms < YIELD_MAX_MS and not (
-                self._contest_ms >= YIELD_CONFIRM_MS and still_talking
-            ):
+            strong = self._gate.strong_speech_ms >= YIELD_STRONG_MS
+            enough = self._contest_ms >= YIELD_CONFIRM_MS or (
+                self._contest_ms >= YIELD_STRONG_MS and strong
+            )
+            if self._contest_ms < YIELD_MAX_MS and not (enough and gated.quiet_ms == 0):
                 return
             log.info("the user took the floor (%d ms); Dot's answer is dropped", self._contest_ms)
             audio, self._contest_ms, self._contest_audio = self._contest_audio, None, []
@@ -461,6 +465,8 @@ class GeminiLiveConversation:
             # the gate stayed open over the hand-over and a sound comes back under Dot's answer:
             # it is weighed like a voice that opens the gate under Dot's (the held windows are
             # its start), so a noise does not cut the answer either
+            # No new gate edge reached the page after the previous hand-over.
+            await self._send_text(protocol.gate(is_open=True))
             self._contest_ms, self._contest_audio = 0, list(self._held)
             self._contest_goes_on = time.monotonic() - self._handed_over_at < GOES_ON_S
             self._held.clear()
@@ -683,15 +689,19 @@ class GeminiLiveConversation:
             log.info("first audio held %.0f ms for the addressee judge", held)
         return verdict.to == "other" and not self._line_called_tool
 
-    def _for_someone_else(self) -> bool:
-        """The user's line, as Google transcribed it so far, is surely for someone else, and
-        the model asked for no work on it."""
-        return (
-            self.QUIET_FOR_OTHERS
-            and bool(self._heard)
-            and not self._line_called_tool
-            and self._copy.listening.calls_someone_else("".join(self._heard))
-        )
+    def _suppress_reply(self) -> bool:
+        """Respect explicit stops and side talk before the first audio packet.
+
+        An opt-in name judge owns ambiguous name calls, including its timeout policy.
+        The default path checks physical requests locally without waiting for a verdict.
+        """
+        if not self.QUIET_FOR_OTHERS or not self._heard or self._line_called_tool:
+            return False
+        line = "".join(self._heard)
+        listening = self._copy.listening
+        if self._addressee is None:
+            return listening.stay_silent(line)
+        return listening.requests_silence(line) or listening.calls_someone_else(line)
 
     def _drop(self, *, lifts_on_call: bool = False) -> None:
         """Drop the answer now coming, up to its end (or DROP_MAX_S with none of its audio)."""
@@ -826,8 +836,8 @@ class GeminiLiveConversation:
         for part in content.get("modelTurn", {}).get("parts", []):
             inline = part.get("inlineData")
             if inline and str(inline.get("mimeType", "")).startswith("audio/pcm"):
-                if not self._speaking and self._for_someone_else():
-                    log.info("the line called someone else; Dot's answer is dropped")
+                if not self._speaking and self._suppress_reply():
+                    log.info("local listening rules suppressed the reply")
                     self._drop(lifts_on_call=True)
                     await self._close_heard_line()
                     return

@@ -29,6 +29,7 @@ from livekit.agents import (
     ConversationItemAddedEvent,
     JobContext,
     JobProcess,
+    StopResponse,
     TurnHandlingOptions,
     UserInputTranscribedEvent,
     UserStateChangedEvent,
@@ -53,7 +54,7 @@ from .events import (
     UserTurnCommitted,
     UserTurnLimitExceeded,
 )
-from .locales import Locale, get_locale
+from .locales import Locale, get_locale, listening_for
 from .markers import PRERENDERED_FUNCTIONS, MarkerFunction
 from .metrics import LatencyTracker, TurnLatency
 from .providers.build import Pipeline, build_pipeline, preload_plugins
@@ -127,17 +128,17 @@ class CadenceAgent(Agent):
         self._reply(self._rt.locale.greeting_instruction)
 
     async def on_user_turn_completed(self, turn_ctx: ChatContext, new_message: ChatMessage) -> None:
-        """Run the core's decisions for this turn. Whatever happens here, the reply must follow:
-        an exception in this hook would leave the user's turn unanswered, so every action is
-        carried out on its own and a failure only costs that one action."""
+        """Suppress side talk before LiveKit schedules an answer. For ordinary turns a
+        failed marker must never prevent the reply."""
         rt = self._rt
+        text = new_message.text_content or ""
         try:
-            actions = rt.coordinator.handle(
-                UserTurnCommitted(t=time.time(), text=new_message.text_content or "")
-            )
+            actions = rt.coordinator.handle(UserTurnCommitted(t=time.time(), text=text))
         except Exception:
             log.exception("turn-taking decisions failed; replying without them")
             return
+        if listening_for(rt.locale).stay_silent(text):
+            raise StopResponse()
         for action in actions:
             try:
                 match action:

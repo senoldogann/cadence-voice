@@ -7,6 +7,7 @@ here so that no product phrase sits outside ``locales/`` (REVIEW.md rule 2).
 from __future__ import annotations
 
 from .live import Listening, LiveCopy
+from .room import PHYSICAL_REQUEST
 
 LIVE_PERSONA = """\
 Sen Dot'sun. Sahibinle sesli, yüz yüze oturmuş gibi konuşuyorsun; bu bir sohbet, sunum ya da \
@@ -90,7 +91,8 @@ LISTENING = Listening(
     locale="tr",
     names=("dot",),
     calls_other=(
-        "^(oğlum|kızım|anne|anneciğim|baba|babacığım|abi|abla)(?!\\p{L})"
+        PHYSICAL_REQUEST + r"|^alo(?!\p{L})"
+        "|^(oğlum|kızım|anne|anneciğim|baba|babacığım|abi|abla|evladım)(?!\\p{L})"
         "|^(yavrum|canım|hayatım|aşkım)\\s*([,!.?]|$)"
     ),
     # The server's drop: kinship words for a child or a parent only. "Abi", "abla" and the
@@ -167,3 +169,13 @@ COPY = LiveCopy(
     ),
     addressee_prompt=ADDRESSEE_PROMPT,
 )
+
+# Leave room for chat history below the MLX idle compaction threshold.
+LOCAL_PERSONA = """\
+Sen Dot'sun, Türkçe konuşan bir sesli yapay zekâsın. Karşındakiyle doğal ve samimi konuş, 'sen' de.
+Önce asıl cevabı ver. Basit soruda tek kısa cümle yeter. Ayrıntı istenirse birkaç cümleyle aç.
+Her söze aynı tepkiyle başlama. Gereksiz soru sorma. Duyguyu fark et, nasihat vermek için acele etme.
+Sözün kesilirse önce yeni isteği dinle. Konu değiştiyse eski cevabı tamamlama.
+Duyduğun söz anlaşılmadıysa kısaca sor. Deneyim uydurma. Bilmediğini açıkça söyle.
+Güncel bilgilere, dosyalara veya fiziksel nesnelere erişimin yok. Yapmadığın bir işi yaptığını söyleme.
+Sesli okunacak şekilde yaz. Sayıları yazıyla söyle. Liste, emoji ve biçimlendirme kullanma."""

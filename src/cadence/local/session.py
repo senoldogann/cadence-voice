@@ -4,8 +4,8 @@ The session owns the three things that have to be fast and exact:
 
 * **what is being said right now.** Speech is sent faster than it plays, so the session tracks
   when the client's speaker is expected to finish (``playing``), not when the synthesis ended;
-* **giving way.** When the user starts speaking while the agent is playing, the speech task is
-  cancelled and a ``stop`` goes to the client in the same event-loop turn;
+* **giving way.** A plain session stops on confirmed speech. A dictated session holds the
+  queue until the transcript determines whether to resume it or discard it.
 * **what the user heard.** On an interruption it keeps how many seconds of the speech were
   played and which words that is, so the conversation can say where it was cut.
 
@@ -24,7 +24,7 @@ from dataclasses import dataclass
 
 from . import protocol
 from .engines import TextToSpeech
-from .vad import SpeechDetector, VadEvent
+from .vad import WINDOW_SAMPLES, SpeechDetector, VadEvent
 
 log = logging.getLogger("cadence.local")
 
@@ -72,6 +72,8 @@ class Session:
         self._task: asyncio.Task[None] | None = None
         # When the client's playback queue runs dry. Clips and speech share one queue.
         self._free_at = 0.0
+        self._paused_at: float | None = None
+        self._held_s = 0.0
         # The speech now playing: (start, seconds) of every chunk, and (text, seconds) per piece.
         self._chunks: list[tuple[float, float]] = []
         self._pieces: list[tuple[str, float]] = []
@@ -85,10 +87,30 @@ class Session:
 
     # --- what is playing --------------------------------------------------------------------
 
+    def _playback_time(self) -> float:
+        """Only playback time counts toward the words the user has heard."""
+        now = self._clock() if self._paused_at is None else self._paused_at
+        return now - self._held_s
+
+    @property
+    def held(self) -> bool:
+        return self._paused_at is not None
+
+    async def resume(self) -> None:
+        if self._paused_at is None:
+            return
+        self._held_s += self._clock() - self._paused_at
+        self._paused_at = None
+        await self._send_text(protocol.resume())
+        await self._send_text(protocol.gate(is_open=False))
+
+    async def _yield_floor(self) -> None:
+        await self.interrupt()
+
     @property
     def playing(self) -> bool:
         """The client's speaker is expected to still be playing the agent's speech."""
-        return bool(self._chunks) and self._clock() < self._free_at
+        return bool(self._chunks) and self._playback_time() < self._free_at
 
     @property
     def sent_s(self) -> float:
@@ -96,7 +118,7 @@ class Session:
 
     def heard_s(self) -> float:
         """Seconds of the current speech the speaker has played by now."""
-        now = self._clock()
+        now = self._playback_time()
         return sum(min(max(now - start, 0.0), seconds) for start, seconds in self._chunks)
 
     def spoken_text(self) -> str:
@@ -118,29 +140,38 @@ class Session:
 
     @property
     def _audible(self) -> bool:
-        return self._clock() < self._free_at  # speech or a clip is still playing
+        return self._playback_time() < self._free_at  # speech or a clip is still playing
 
     async def feed_mic(self, pcm: bytes) -> None:
         """Microphone audio from the client. Speech while the agent is playing interrupts it."""
         if self._closed:
             return
+        # A long packet may contain both the interruption and its trailing silence.
+        # Evaluate each detector window exactly as for small microphone frames.
+        step = WINDOW_SAMPLES * 2
+        for offset in range(0, len(pcm), step):
+            await self._hear_window(pcm[offset : offset + step])
+
+    async def _hear_window(self, pcm: bytes) -> None:
         for event in self._detector.push(pcm):
             await self._on_event(event)
         suspect = self._suspect
         if suspect is not None:
+            if not self._detector.continuous_speech_s:
+                return
             if not self._audible:  # the agent stopped by itself: this is an ordinary turn
                 self._suspect = None
                 self._deliver(suspect)
-            elif self._detector.audio_time_s - suspect.at_s >= self._confirm_s:
+            elif self._detector.continuous_speech_s >= self._confirm_s:
                 self._suspect = None
                 log.info("barge-in confirmed after %.0f ms of speech", self._confirm_s * 1000)
-                await self.interrupt()
+                await self._yield_floor()
                 self._deliver(suspect)
 
     async def _on_event(self, event: VadEvent) -> None:
         if event.kind == "start" and self._audible:
             if self._confirm_s <= 0:
-                await self.interrupt()
+                await self._yield_floor()
                 self._deliver(event)
             else:
                 self._suspect = event  # decided in ``feed_mic`` once it has lasted long enough
@@ -188,7 +219,7 @@ class Session:
         await self._send_bytes(pcm)
 
     def _enqueue_time(self, seconds: float) -> float:
-        start = max(self._clock(), self._free_at)
+        start = max(self._playback_time(), self._free_at)
         self._free_at = start + seconds
         return start
 
@@ -221,7 +252,7 @@ class Session:
         ``clips`` also stops a pre-rendered sound that is still playing (the user spoke up);
         a new speech passes ``False`` so that it does not cut the "hmm" in front of it."""
         was_playing = self.playing
-        was_audible = was_playing or (clips and self._clock() < self._free_at)
+        was_audible = was_playing or (clips and self._playback_time() < self._free_at)
         cut: Interruption | None = None
         if was_playing:
             cut = Interruption(self._speech_id, self.heard_s(), self.sent_s, self.spoken_text())
@@ -231,6 +262,9 @@ class Session:
         if was_audible:
             await self._send_text(protocol.stop())  # before anything else: it is the urgent part
             self._free_at = 0.0  # the client dropped its queue, clips included
+            if self.held:
+                self._paused_at = None
+                await self._send_text(protocol.gate(is_open=False))
         if task is not None:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
@@ -244,3 +278,14 @@ class Session:
         # The client is usually gone already: telling it to stop is not worth an error.
         with contextlib.suppress(Exception):
             await self.interrupt(report=False)
+
+
+class DictatedSession(Session):
+    """Keep the queue while local dictation distinguishes agreement from a new turn."""
+
+    async def _yield_floor(self) -> None:
+        if not self.playing:  # an opener or listening clip alone has nothing to resume
+            await self.interrupt()
+        elif not self.held:
+            self._paused_at = self._clock()
+            await self._send_text(protocol.gate(is_open=True))

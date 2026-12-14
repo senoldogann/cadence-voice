@@ -14,6 +14,8 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from .room import CONTINUERS, PHYSICAL_REQUEST, REPORTED_SPEECH, STOP_REQUEST
+
 
 @dataclass(frozen=True, slots=True)
 class Listening:
@@ -40,13 +42,61 @@ class Listening:
     def as_message(self) -> dict[str, Any]:
         return asdict(self)
 
+    def names_assistant(self, text: str) -> bool:
+        words = re.findall(r"\w+", self._lower(text))
+        return any(self._lower(name) in words for name in self.names)
+
+    def withhold_ack(self, text: str) -> bool:
+        """A listening sound needs less evidence to suppress than an answer."""
+        return bool(
+            self.calls_other
+            and _python_pattern(self.calls_other).search(self._lower(text))
+            and not self.names_assistant(text)
+        )
+
+    def is_continuer(self, text: str) -> bool:
+        """A brief affirmative during playback leaves the current answer intact."""
+        words = re.findall(r"\w+", self._lower(text))
+        return (
+            self.locale.startswith("tr")
+            and 1 <= len(words) <= 3
+            and all(word in CONTINUERS for word in words)
+        )
+
+    def requests_silence(self, text: str) -> bool:
+        """Only a standalone stop command silences the assistant."""
+        if not self.locale.startswith("tr"):
+            return False
+        line = self._lower(text)
+        for name in self.names:
+            line = re.sub(rf"^{re.escape(self._lower(name))}\W+", "", line)
+        return bool(_python_pattern(STOP_REQUEST).fullmatch(line))
+
+    def stay_silent(self, text: str) -> bool:
+        """Do not generate an audible answer to an aside or a request for quiet."""
+        return (
+            self.requests_silence(text) or self.calls_someone_else(text) or self.room_request(text)
+        )
+
+    def room_request(self, text: str) -> bool:
+        """A concrete physical request can be a question, even without punctuation."""
+        return bool(
+            self.locale.startswith("tr")
+            and self.addresses_other
+            and _python_pattern(PHYSICAL_REQUEST).search(self._lower(text))
+            and not _python_pattern(REPORTED_SPEECH).search(self._lower(text))
+            and not self.names_assistant(text)
+        )
+
     def calls_someone_else(self, text: str) -> bool:
         """The line is surely for someone else (``addresses_other``, no question, the assistant
         not named). Stricter than the page's ``calls_other``, which only holds back a "hı hı"."""
         if not self.addresses_other:
             return False
         line = self._lower(text)
-        if any(name in re.findall(r"\w+", line) for name in self.names):
+        if self.names_assistant(line) or (
+            self.locale.startswith("tr") and _python_pattern(REPORTED_SPEECH).search(line)
+        ):
             return False
         if _python_pattern(self.addresses_other).search(line) is None:
             return False

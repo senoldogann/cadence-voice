@@ -1,0 +1,26 @@
+{
+  "name": "tr_stop_command_needs_no_spoken_ack",
+  "description": "A standalone request for silence clears the pending continuation.",
+  "locale": "tr",
+  "seed": 1,
+  "events": [
+    {"type": "agent_speech_interrupted", "t": 0.0, "spoken_text": "Önce bu adımı birlikte yapalım, sonra"},
+    {"type": "user_speech_started", "t": 0.1},
+    {"type": "user_transcript", "t": 0.8, "text": "Dot, dur!", "final": true},
+    {"type": "user_speech_ended", "t": 0.9},
+    {"type": "user_turn_committed", "t": 1.0, "text": "Dot, dur!"},
+    {"type": "user_speech_started", "t": 2.0},
+    {"type": "user_speech_ended", "t": 3.0},
+    {"type": "user_turn_committed", "t": 3.1, "text": "Nasılsın?"}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 0,
+      "opener": 0
+    },
+    "notes": [],
+    "reasons": {
+      "quiet_requested": 2
+    }
+  }
+}
