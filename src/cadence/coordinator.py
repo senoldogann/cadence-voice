@@ -34,6 +34,7 @@ from .events import (
 )
 from .locales import listening_for
 from .locales.base import Locale
+from .locales.live import Listening
 from .markers import MarkerFunction, MarkerPicker
 from .pace import Pace, PaceTracker
 from .settings import Settings
@@ -71,10 +72,12 @@ class TurnCoordinator:
         observer: Observer | None = None,
         trace_size: int = 500,
         backchannel_audio_ready: bool = True,
+        listening: Listening | None = None,
     ) -> None:
         self._cfg = cfg
         self._locale = locale
-        self._listening = listening_for(locale)
+        # The adapter passes its own when a host changed them (the assistant's name).
+        self._listening = listening or listening_for(locale)
         self._picker = picker or MarkerPicker(locale.markers)
         self._observer = observer
         self._pace = PaceTracker(fast_wps=locale.pace_fast_wps, slow_wps=locale.pace_slow_wps)

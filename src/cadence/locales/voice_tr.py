@@ -8,7 +8,15 @@ from __future__ import annotations
 
 from .duration_tr import duration_answer
 from .live import Listening, LiveCopy, LocalCopy
-from .room import PHYSICAL_REQUEST
+from .room import (
+    CONTINUERS,
+    PAUSE_REQUEST,
+    PHYSICAL_REQUEST,
+    REPORTED_SPEECH,
+    RESUME_REQUEST,
+    ROOM_FOLLOWUP,
+    STOP_REQUEST,
+)
 
 LIVE_PERSONA = """\
 Sen Dot'sun. Sahibinle sesli, yüz yüze oturmuş gibi konuşuyorsun; bu bir sohbet, sunum ya da \
@@ -108,6 +116,13 @@ LISTENING = Listening(
         "^(mi|mı|mu|mü)(yim|yım|yum|yüm|yiz|yız|yuz|yüz|sin|sın|sun|sün|siniz|sınız|sunuz|sünüz"
         "|dir|dır|dur|dür|ydi|ydı|ydu|ydü|ymiş|ymış|ymuş|ymüş)?$"
     ),
+    stop_request=STOP_REQUEST,
+    pause_request=PAUSE_REQUEST,
+    resume_request=RESUME_REQUEST,
+    continuers=tuple(sorted(CONTINUERS)),
+    room_followup_pattern=ROOM_FOLLOWUP,
+    physical_request=PHYSICAL_REQUEST,
+    reported_speech=REPORTED_SPEECH,
 )
 
 # The addressee judge's instruction (``cadence.local.addressee``), in English with Turkish

@@ -1,0 +1,22 @@
+{
+  "name": "en_stop_command_needs_no_spoken_ack",
+  "description": "A standalone English request for silence gets no opener and drops the resume.",
+  "locale": "en",
+  "seed": 1,
+  "events": [
+    {"type": "agent_speech_interrupted", "t": 0.0, "spoken_text": "First let's go through this step together, and then"},
+    {"type": "user_speech_started", "t": 0.1},
+    {"type": "user_speech_ended", "t": 0.9},
+    {"type": "user_turn_committed", "t": 1.0, "text": "Stop, please."},
+    {"type": "user_speech_started", "t": 2.0},
+    {"type": "user_speech_ended", "t": 4.0},
+    {"type": "user_turn_committed", "t": 4.1, "text": "can you summarize tomorrow's meeting for me"}
+  ],
+  "expect": {
+    "notes": [],
+    "reasons": {
+      "quiet_requested": 1,
+      "cold_start": 1
+    }
+  }
+}

@@ -3,10 +3,21 @@ import dataclasses
 import pytest
 
 from cadence import locales
-from cadence.locales import ENGLISH, TURKISH, available_locales, get_locale, register_locale
+from cadence.coordinator import TurnCoordinator
+from cadence.events import UserSpeechEnded, UserSpeechStarted, UserTurnCommitted
+from cadence.locales import (
+    ENGLISH,
+    TURKISH,
+    available_locales,
+    get_locale,
+    register_locale,
+    voice_en,
+    voice_tr,
+)
 from cadence.locales.tr import turkish_lower
 from cadence.markers import MarkerFunction
 from cadence.pace import Pace
+from cadence.settings import Settings
 
 
 def test_turkish_lowercase_handles_dotted_and_dotless_i():
@@ -272,3 +283,40 @@ def test_turkish_listening_distinguishes_asides_from_reported_speech(
     from cadence.locales.voice_tr import LISTENING
 
     assert LISTENING.stay_silent(text) is quiet
+
+
+@pytest.mark.parametrize(
+    ("line", "pause", "resume", "silence", "continuer"),
+    [
+        ("Hold on a second.", True, False, True, False),
+        ("Wait.", True, False, True, False),
+        ("Okay, go on.", False, True, False, False),
+        ("Stop talking, please.", False, False, True, False),
+        ("Uh-huh.", False, False, False, True),
+        ("Yeah, right.", False, False, False, True),
+        ("Stop, I meant Tuesday.", False, False, False, False),
+        ("How do you say wait in French?", False, False, False, False),
+    ],
+)
+def test_english_listening_hears_stop_wait_go_on_and_continuers(
+    line: str, pause: bool, resume: bool, silence: bool, continuer: bool
+) -> None:
+    rules = voice_en.LISTENING
+    assert rules.requests_pause(line) is pause
+    assert rules.requests_resume(line) is resume
+    assert rules.requests_silence(line) is silence
+    assert rules.is_continuer(line) is continuer
+
+
+def test_the_page_gets_only_the_rules_it_weighs() -> None:
+    message = voice_tr.LISTENING.as_message()
+    assert set(message) == {"locale", "names", "calls_other", "question_words", "question_suffix"}
+
+
+def test_a_host_named_assistant_reaches_the_core() -> None:
+    rules = dataclasses.replace(voice_en.LISTENING, names=("aria",))
+    coordinator = TurnCoordinator(Settings(), ENGLISH, listening=rules)
+    coordinator.handle(UserSpeechStarted(t=0.0))
+    coordinator.handle(UserSpeechEnded(t=1.0))
+    assert coordinator.handle(UserTurnCommitted(t=1.1, text="Aria, stop.")) == []
+    assert coordinator.trace[-1].reason == "quiet_requested"

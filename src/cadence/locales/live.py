@@ -14,16 +14,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from .room import (
-    CONTINUERS,
-    PAUSE_REQUEST,
-    PHYSICAL_REQUEST,
-    REPORTED_SPEECH,
-    RESUME_REQUEST,
-    ROOM_FOLLOWUP,
-    STOP_REQUEST,
-)
-
 
 @dataclass(frozen=True, slots=True)
 class Listening:
@@ -46,9 +36,24 @@ class Listening:
     # ("oğlum", "anne"); words people also say to an assistant ("abi", "canım") stay out, and
     # the model decides on them. Empty: the server drops nothing.
     addresses_other: str = ""
+    # The server's own rules (Python ``re``, ``\\p{L}`` allowed), each matched against the whole
+    # lower-cased line once the assistant's name is taken off its front. Empty: the rule is off.
+    stop_request: str = ""  # a standalone request for silence: the answer is dropped
+    pause_request: str = ""  # "wait a second": the answer is held until the user goes on
+    resume_request: str = ""  # "go on": a held answer resumes where it was
+    # One to three of these words alone, while the answer plays, leave it playing ("yeah").
+    continuers: tuple[str, ...] = ()
+    # A short fragment that may still belong to an exchange with someone in the room.
+    room_followup_pattern: str = ""
+    # A concrete request to a person in the room ("pass me the salt"), searched in the line.
+    physical_request: str = ""
+    # Words that make a request quoted speech ("how do you say ..."), so it is a question.
+    reported_speech: str = ""
 
     def as_message(self) -> dict[str, Any]:
-        return asdict(self)
+        """What the page weighs its listening sounds with; the server's rules stay here."""
+        fields = ("locale", "names", "calls_other", "question_words", "question_suffix")
+        return {name: value for name, value in asdict(self).items() if name in fields}
 
     def names_assistant(self, text: str) -> bool:
         words = re.findall(r"\w+", self._lower(text))
@@ -64,12 +69,8 @@ class Listening:
 
     def is_continuer(self, text: str) -> bool:
         """A brief affirmative during playback leaves the current answer intact."""
-        words = re.findall(r"\w+", self._lower(text))
-        return (
-            self.locale.startswith("tr")
-            and 1 <= len(words) <= 3
-            and all(word in CONTINUERS for word in words)
-        )
+        words = re.findall(r"\w+(?:[-']\w+)*", self._lower(text))
+        return 1 <= len(words) <= 3 and all(word in self.continuers for word in words)
 
     def _command(self, text: str) -> str:
         line = self._lower(text)
@@ -78,20 +79,14 @@ class Listening:
         return line
 
     def requests_pause(self, text: str) -> bool:
-        return bool(
-            self.locale.startswith("tr") and re.fullmatch(PAUSE_REQUEST, self._command(text))
-        )
+        return _whole(self.pause_request, self._command(text))
 
     def requests_resume(self, text: str) -> bool:
-        return bool(
-            self.locale.startswith("tr") and re.fullmatch(RESUME_REQUEST, self._command(text))
-        )
+        return _whole(self.resume_request, self._command(text))
 
     def requests_silence(self, text: str) -> bool:
         """A standalone stop or wait command needs no spoken acknowledgement."""
-        return self.requests_pause(text) or bool(
-            self.locale.startswith("tr") and re.fullmatch(STOP_REQUEST, self._command(text))
-        )
+        return self.requests_pause(text) or _whole(self.stop_request, self._command(text))
 
     def stay_silent(self, text: str) -> bool:
         """Do not generate an audible answer to an aside or a request for quiet."""
@@ -101,19 +96,17 @@ class Listening:
 
     def room_followup(self, text: str) -> bool:
         """A fragment that may belong to a recent exchange with somebody in the room."""
-        return bool(
-            self.locale.startswith("tr")
-            and not self.names_assistant(text)
-            and _python_pattern(ROOM_FOLLOWUP).fullmatch(self._lower(text))
+        return not self.names_assistant(text) and _whole(
+            self.room_followup_pattern, self._lower(text)
         )
 
     def room_request(self, text: str) -> bool:
         """A concrete physical request can be a question, even without punctuation."""
+        line = self._lower(text)
         return bool(
-            self.locale.startswith("tr")
-            and self.addresses_other
-            and _python_pattern(PHYSICAL_REQUEST).search(self._lower(text))
-            and not _python_pattern(REPORTED_SPEECH).search(self._lower(text))
+            self.physical_request
+            and _python_pattern(self.physical_request).search(line)
+            and not self._reported(line)
             and not self.names_assistant(text)
         )
 
@@ -123,9 +116,7 @@ class Listening:
         if not self.addresses_other:
             return False
         line = self._lower(text)
-        if self.names_assistant(line) or (
-            self.locale.startswith("tr") and _python_pattern(REPORTED_SPEECH).search(line)
-        ):
+        if self.names_assistant(line) or self._reported(line):
             return False
         if _python_pattern(self.addresses_other).search(line) is None:
             return False
@@ -144,6 +135,9 @@ class Listening:
                 return True
         return False
 
+    def _reported(self, line: str) -> bool:
+        return bool(self.reported_speech and _python_pattern(self.reported_speech).search(line))
+
     def _lower(self, text: str) -> str:
         line = text.strip()
         if self.locale.startswith("tr"):  # Turkish dotted and dotless i
@@ -159,7 +153,12 @@ def _capitalised(word: str, locale: str) -> str:
     return first.upper() + word[1:]
 
 
-@functools.lru_cache(maxsize=8)
+def _whole(pattern: str, line: str) -> bool:
+    """The whole line matches ``pattern``; an empty pattern matches nothing (the rule is off)."""
+    return bool(pattern and _python_pattern(pattern).fullmatch(line))
+
+
+@functools.lru_cache(maxsize=32)
 def _python_pattern(javascript: str) -> re.Pattern[str]:
     """The client's JavaScript pattern for Python's ``re``: ``\\p{L}`` (a letter) has no
     equivalent there, ``[^\\W\\d_]`` is the same set."""
