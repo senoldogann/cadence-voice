@@ -19,6 +19,14 @@ On the M4, compare with `9aee93b` using one warmed Gemma 3 4B worker at temperat
 
 In a separate full-loop probe, `local/bench_loop_e2e.py` used virtual microphones, Apple dictation, Smart Turn and Pocket TTS. Five English questions with Samantha took nine MLX reply generations before and five after. Five Turkish turns with Yelda took seven before and five after. The probe ran during intermittent Swift builds and before the final check for an already decoded answer. Median simulated audible latency varied in opposite directions between languages (English 817 to 1,627 ms, Turkish 1,260 to 803 ms). These short runs establish no general end-to-end speedup or speech recognition accuracy improvement.
 
+## The first piece of a local reply
+
+The local brain hands its text to the voice piece by piece, and the user hears nothing until the first piece exists. It used to be cut at the first comma after three words or at eight words without one, so a reply opening with a six-word clause waited for all of it. Measured with `local/bench_brain_first_piece.py mlx 1` (the real Gemma 3 4B, the shipped Turkish persona, the eight latency sentences, warm), alternating the two splitter settings in one window: first piece p50 627 and 672 ms with the old cut against 425 and 427 ms with a first piece of at most three words (min two); the slowest first piece fell from 1,126-1,442 ms to 486-507 ms. The machine carried a load average of 6 to 16 during those pairs, so the absolute times are high; the pairs are the evidence.
+
+The 30-answer dictation round trip (`local/probe_speech_edges.py` style, run over the replies the brain produced for those sentences) read back 4 of 8 replies word for word with the short first piece against 3 of 8 with the old cut; both runs differ on spelling ("birçok" heard as "bir çok", digits) and the replies differ between runs because the model samples, so this shows no loss at this sample size, not equality. A canned exact answer (a unit conversion) keeps its whole sentence: cutting inside a number would put a pause in the middle of it.
+
+An end-to-end run on a quiet machine is still owed: the bench run attempted after the change met a load average of 21.5 and is not a measurement.
+
 ## Local thinking during a held pause
 
 When Smart Turn is not sure a pause ends the turn, the local loop keeps the turn open for 1.2 s of quiet. On 2026-12-14, four English lines through the virtual microphone showed three of seven turns committing at 1.216 s, with the brain waiting until then, so the reply became audible 1.6 to 1.9 s after the line ended. Two changes were made, both in `local/conversation.py`:
