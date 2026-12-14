@@ -101,6 +101,7 @@ class Listener:
         self.audio: list[tuple[float, bool, int]] = []  # (time, inside a speech phase, bytes)
         self.loud_s: list[float | None] = []  # per packet: where its first loud window starts
         self.pauses: list[float] = []
+        self.stops: list[float] = []
         self.speech_phase = False
         self.ready = asyncio.Event()
         self.speech_ended = asyncio.Event()
@@ -125,6 +126,7 @@ class Listener:
                 elif data["type"] == "gate" and data["open"]:
                     self.pauses.append(now)
                 elif data["type"] == "stop":
+                    self.stops.append(now)
                     self.speech_phase = False
 
     async def let_it_finish(self, ws: aiohttp.ClientWebSocketResponse, since: float) -> None:
@@ -138,6 +140,15 @@ class Listener:
             left = sounds[0][0] + sum(n for _, n in sounds) / 48000 - time.perf_counter()
             if left > 0:
                 await silence(ws, left + 0.2)
+
+    def playback_end(self, t0: float) -> float:
+        """When a speaker that plays each packet as it arrives runs out of the audio sent since
+        ``t0`` (``time.perf_counter`` seconds)."""
+        free = t0
+        for t, _, size in self.audio:
+            if t >= t0:
+                free = max(t, free) + size / (2 * SPEAKER_RATE)
+        return free
 
     def since(self, t0: float) -> tuple[float | None, float | None, bool]:
         """(first sound, first reply sound, opener played) after ``t0``, in ms.

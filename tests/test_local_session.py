@@ -383,3 +383,82 @@ async def test_a_pause_between_pieces_is_time_heard_without_words() -> None:
     (cut,) = cuts
     assert cut.spoken_text == "Bir iki. Üç"
     assert cut.total_s == pytest.approx(1.7)  # the pause after the last piece was never sent
+
+
+async def test_a_voice_over_the_last_moment_of_an_answer_does_not_cut_it() -> None:
+    seen, cuts = [], []
+    session, wire, clock = make(
+        detector=scripted_detector(0.9, 0.9), on_vad=seen.append, on_interruption=cuts.append
+    )
+    await session.say("uzun bir cümle")  # two seconds, all of it sent
+    await settle()
+    clock.now += 1.5
+    await session.feed_mic(MIC_WINDOW * 2)
+    assert [event.kind for event in seen] == ["start"]  # the user's own turn has begun
+    assert "stop" not in wire.kinds()
+    assert session.playing
+    assert not cuts
+
+
+async def test_a_voice_over_the_last_moment_of_an_answer_does_not_hold_it() -> None:
+    from cadence.local.session import DictatedSession
+
+    clock, wire = FakeClock(), Wire()
+    seen = []
+    session = DictatedSession(
+        wire.send_bytes,
+        wire.send_text,
+        detector=scripted_detector(*([0.95] * 6)),
+        synth=Mouth(),
+        clock=clock,
+        on_vad=seen.append,
+        barge_in_confirm_s=0.15,
+    )
+    await session.say("Anlatıyorum.")
+    await settle()
+    clock.now += 1.5
+    await session.feed_mic(MIC_WINDOW * 4)
+    assert seen == []  # not yet long enough to be a voice
+    await session.feed_mic(MIC_WINDOW * 2)
+    assert [event.kind for event in seen] == ["start"]
+    assert not session.held
+    assert "gate" not in wire.kinds()
+    await session.aclose()
+
+
+async def test_a_blip_over_the_last_moment_of_an_answer_is_still_ignored() -> None:
+    from cadence.local.session import DictatedSession
+
+    clock, wire = FakeClock(), Wire()
+    seen = []
+    session = DictatedSession(
+        wire.send_bytes,
+        wire.send_text,
+        detector=scripted_detector(*([0.95] * 3 + [0.0] * 12)),
+        synth=Mouth(),
+        clock=clock,
+        on_vad=seen.append,
+        barge_in_confirm_s=0.15,
+    )
+    await session.say("Anlatıyorum.")
+    await settle()
+    clock.now += 1.5
+    await session.feed_mic(MIC_WINDOW * 15)
+    assert seen == []
+    assert "gate" not in wire.kinds()
+    await session.aclose()
+
+
+async def test_a_new_speech_follows_the_last_moment_of_an_answer_and_does_not_cut_it() -> None:
+    session, wire, clock = make(Mouth(chunks=20))
+    await session.say("uzun bir cümle")  # two seconds, all of it sent
+    await settle()
+    clock.now += 1.5
+    await session.say("Olur.")
+    await settle()
+    assert "stop" not in wire.kinds()
+    assert len(wire.audio) == 40
+    clock.now += 0.4  # the first answer has 0.1 s left; the second has not begun to play
+    assert session.heard_s() == pytest.approx(0.0)
+    clock.now += 0.3
+    assert session.heard_s() == pytest.approx(0.2)

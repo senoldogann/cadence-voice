@@ -9,7 +9,9 @@ The session owns the four things that have to be fast and exact:
 * **what the user heard.** On an interruption it keeps how many seconds of the speech were
   played and which words that is, so the conversation can say where it was cut;
 * **where the speech ends.** Digital silence from the synthesizer is a pause between pieces. It
-  is sent only when sound follows it, so the agent stops being audible with its last word.
+  is sent only when sound follows it, so the agent stops being audible with its last word. A
+  voice over the last ``_CLOSING_S`` of a finished answer is a reply to it, the way people start
+  to answer over the end of a question: the answer plays out and the voice is an ordinary turn.
 
 Judgment (when to say "hı hı", when to take the floor) stays in the pure Cadence core; this
 module only connects audio, the detector and the engines.
@@ -37,6 +39,8 @@ _BYTES_PER_SECOND = protocol.SPEAKER_RATE * 2
 _CONFIDENT_SPEECH = 0.9
 _EARLY_HOLD_S = 3 * WINDOW_S
 _UNCERTAIN_SPEECH_S = 7 * WINDOW_S
+#: Turns overlap by up to about half a second in conversation: the last word of a question.
+_CLOSING_S = 0.6
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,6 +137,13 @@ class Session:
         return bool(self._chunks) and self._playback_time() < self._free_at
 
     @property
+    def closing(self) -> bool:
+        """The whole answer has been sent and only its last moment is left to play."""
+        sent = self._task is None or self._task.done()
+        left_s = self._free_at - self._playback_time()
+        return sent and self.playing and not self.held and left_s <= _CLOSING_S
+
+    @property
     def sent_s(self) -> float:
         return sum(seconds for _, seconds in self._chunks)
 
@@ -184,11 +195,12 @@ class Session:
                 self._deliver(suspect)
             elif self._confirmed():
                 self._suspect = None
-                log.info(
-                    "barge-in confirmed",
-                    extra={"speech_ms": round(self._detector.continuous_speech_s * 1000)},
-                )
-                await self._yield_floor()
+                heard_ms = round(self._detector.continuous_speech_s * 1000)
+                if self.closing:
+                    log.info("speech over the end of the answer", extra={"speech_ms": heard_ms})
+                else:
+                    log.info("barge-in confirmed", extra={"speech_ms": heard_ms})
+                    await self._yield_floor()
                 self._deliver(suspect)
 
     def _confirmed(self) -> bool:
@@ -197,7 +209,8 @@ class Session:
     async def _on_event(self, event: VadEvent) -> None:
         if event.kind == "start" and self._audible and not self.waiting:
             if self._confirm_s <= 0:
-                await self._yield_floor()
+                if not self.closing:
+                    await self._yield_floor()
                 self._deliver(event)
             else:
                 self._suspect = event  # decided in ``feed_mic`` once it has lasted long enough
@@ -228,8 +241,10 @@ class Session:
 
     async def speak(self, pieces: AsyncIterator[str]) -> int:
         """Speak the pieces one after another, each as soon as it exists, replacing whatever is
-        playing. Returns the speech id."""
-        await self.interrupt(report=False, clips=False)
+        playing. The last moment of a finished answer is not cut: the new speech follows it.
+        Returns the speech id."""
+        if not self.closing:
+            await self.interrupt(report=False, clips=False)
         self._speech_id += 1
         speech_id = self._speech_id
         self._chunks, self._pieces = [], []
@@ -350,6 +365,7 @@ class DictatedSession(Session):
             self._detector.continuous_speech_s >= _EARLY_HOLD_S
             and self._detector.speech_peak >= _CONFIDENT_SPEECH
             and self.playing
+            and not self.closing
         ):
             await self._yield_floor()
 

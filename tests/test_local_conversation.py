@@ -70,12 +70,14 @@ class FakeBrain:
 
 
 class FakeMouth:
-    def __init__(self) -> None:
+    def __init__(self, chunks: int = 1) -> None:
+        self.chunks = chunks
         self.texts: list[str] = []
 
     async def synthesize(self, text: str):
         self.texts.append(text)
-        yield CHUNK
+        for _ in range(self.chunks):
+            yield CHUNK
 
 
 class Wire:
@@ -100,8 +102,9 @@ def build(
     *,
     cfg: Settings | None = None,
     speculative: bool = True,
+    speech_chunks: int = 1,
 ):
-    wire, mouth = Wire(), FakeMouth()
+    wire, mouth = Wire(), FakeMouth(speech_chunks)
     values = iter(scores)
     detector = SpeechDetector(lambda window: next(values, QUIET))
     conversation = Conversation(
@@ -182,7 +185,7 @@ async def test_an_answer_held_for_the_user_leaves_the_engines_idle_and_they_are_
     monkeypatch.setattr(conversation_module, "_KEEP_WARM_S", 0.01)
     brain = WarmBrain("Olur.")
     stt = FakeSTT(["Dot, bekle."], delay=0)
-    conversation, wire, _ = build(stt, brain, [SPEECH] * 8 + [QUIET] * 14)
+    conversation, wire, _ = build(stt, brain, [SPEECH] * 8 + [QUIET] * 14, speech_chunks=8)
     await conversation.start()
     try:
         await conversation.session.say("Bir zamanlar bir çocuk varmış.")
@@ -291,11 +294,11 @@ async def test_speaking_over_the_agent_stops_it_and_the_next_reply_remembers_whe
     long_answer = "Bir varmış bir yokmuş, evvel zaman içinde bir köyde yaşayan bir çocuk."
     brain = FakeBrain(long_answer, "Devamı da var.")
     scores = [SPEECH] * 8 + [QUIET] * 14 + [QUIET] * 4 + [SPEECH] * 8 + [QUIET] * 14
-    conversation, wire, _ = build(stt, brain, scores, cfg=cfg)
+    conversation, wire, _ = build(stt, brain, scores, cfg=cfg, speech_chunks=10)
     await conversation.start()
     await feed(conversation, 22)
     await until(lambda: wire.count("speech") >= 2 and conversation.session.playing)
-    await asyncio.sleep(0.05)
+    await asyncio.sleep(0.5)  # far enough in for the heard words to be worth a note
     await feed(conversation, 12)  # the user starts talking while the speech plays
     assert wire.count("gate") == 1
     assert wire.count("stop") == 0
@@ -401,7 +404,7 @@ async def test_brief_agreement_resumes_the_queue_but_stop_discards_it() -> None:
     stt = FakeSTT(["Evet.", "Dot, dur!"])
     brain = FakeBrain("Unwanted reply")
     scores = ([SPEECH] * 8 + [QUIET] * 14) * 2
-    conversation, wire, _ = build(stt, brain, scores)
+    conversation, wire, _ = build(stt, brain, scores, speech_chunks=20)
     await conversation.start()
     try:
         await conversation.session.say("Biraz daha anlatayım.")
@@ -536,7 +539,7 @@ async def test_explicit_wait_survives_side_talk_until_the_user_resumes_the_same_
     ]
     brain = FakeBrain("This must never be generated.")
     scores = ([SPEECH] * 8 + [QUIET] * 14) * len(lines)
-    conversation, wire, _ = build(FakeSTT(lines, delay=0), brain, scores)
+    conversation, wire, _ = build(FakeSTT(lines, delay=0), brain, scores, speech_chunks=8)
     await conversation.start()
     try:
         await conversation.session.say("Bir zamanlar bir çocuk varmış.")
@@ -544,7 +547,7 @@ async def test_explicit_wait_survives_side_talk_until_the_user_resumes_the_same_
         await feed(conversation, 22)
         await until(lambda: wire.count("caption") == 1)
         assert wire.count("pause") == 1
-        await asyncio.sleep(0.15)  # longer than the entire queued clip
+        await asyncio.sleep(0.85)  # longer than the entire queued clip
         await feed(conversation, 22)
         await until(lambda: wire.count("caption") == 2)
         await feed(conversation, 22)
@@ -555,7 +558,7 @@ async def test_explicit_wait_survives_side_talk_until_the_user_resumes_the_same_
         assert not wire.count("resume")
         await feed(conversation, 22)
         await until(lambda: wire.count("resume") == 1)
-        assert wire.count("audio") == 1
+        assert wire.count("audio") == 8  # the same audio: nothing was synthesized again
         assert wire.count("stop") == 0
         assert not brain.calls
     finally:
@@ -566,7 +569,9 @@ async def test_a_real_request_replaces_a_paused_answer_even_with_a_resume_prefix
     question = "Devam et demedim, başka bir konu konuşalım."
     brain = FakeBrain("Olur.")
     scores = ([SPEECH] * 8 + [QUIET] * 14) * 2
-    conversation, wire, _ = build(FakeSTT(["Dot, bekle.", question], delay=0), brain, scores)
+    conversation, wire, _ = build(
+        FakeSTT(["Dot, bekle.", question], delay=0), brain, scores, speech_chunks=8
+    )
     await conversation.start()
     try:
         await conversation.session.say("Masal başlıyor.")
@@ -579,5 +584,30 @@ async def test_a_real_request_replaces_a_paused_answer_even_with_a_resume_prefix
         assert wire.count("stop") == 1
         assert wire.count("resume") == 0
         assert [line for line, _ in brain.calls] == [question]
+    finally:
+        await conversation.aclose()
+
+
+async def test_a_reply_over_the_last_moment_of_an_answer_is_an_ordinary_turn() -> None:
+    cfg = Settings(opener_enabled=False, filler_enabled=False)
+    stt = FakeSTT(["bugün hava nasıl", "peki yarın nasıl olacak"], volatile="bugün hava nasıl")
+    brain = FakeBrain("Bugün hava çok güzel, dışarı çıkabilirsin.")
+    scores = ([SPEECH] * 8 + [QUIET] * 14) * 2
+    conversation, wire, _ = build(stt, brain, scores, cfg=cfg, speech_chunks=10)  # one second
+    await conversation.start()
+    try:
+        await feed(conversation, 22)
+        await until(lambda: wire.count("speech") >= 2 and conversation.session.playing)
+        await asyncio.sleep(0.5)  # half a second of the answer is left
+        await feed(conversation, 8)  # the user starts to reply over it
+        assert conversation.session.playing
+        assert wire.count("gate") == 0
+        await asyncio.sleep(0.6)  # the answer has played out
+        await feed(conversation, 14)
+        await until(lambda: len(brain.calls) >= 2)
+        assert wire.count("gate") == 0
+        assert wire.count("stop") == 0
+        assert brain.calls[1][0] == "peki yarın nasıl olacak"
+        assert not any("yarıda kesildi" in note for note in brain.calls[1][1])
     finally:
         await conversation.aclose()
