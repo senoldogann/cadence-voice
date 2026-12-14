@@ -71,6 +71,11 @@ class SpeechDetector:
         return self._windows_seen * WINDOW_S
 
     @property
+    def continuous_speech_s(self) -> float:
+        """Voiced audio in the current run, excluding the release silence."""
+        return self._speech_run * WINDOW_S
+
+    @property
     def pause_silence_s(self) -> float:
         """Silence after which a pause is reported."""
         return self._pause_windows * WINDOW_S

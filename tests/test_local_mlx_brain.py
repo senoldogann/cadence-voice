@@ -21,7 +21,8 @@ class FakeEngine:
         self.loaded += 1
 
     def encode(self, messages: list[dict[str, str]]) -> list[int]:
-        text = "".join(f"<{m['role']}>{m['content']}</>" for m in messages) + "<model>"
+        # The generation prompt starts the same assistant block that history replays.
+        text = "".join(f"<{m['role']}>{m['content']}</>" for m in messages) + "<assistant>"
         return [ord(c) for c in text]
 
     def trim(self, count: int) -> None:

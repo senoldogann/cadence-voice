@@ -61,6 +61,7 @@ class SpeechGate:
             maxlen=max(WHILE_SPEAKING.window, WHILE_SILENT.window)
         )
         self._quiet = 0
+        self._strong_windows = 0
         self._silent_windows = 0  # windows in a row without speech, open or closed
         self.open = False
 
@@ -73,6 +74,9 @@ class SpeechGate:
             samples = np.frombuffer(chunk, dtype=np.int16).astype(np.float32) / 32768
             probability = float(self._score(samples[None, :]))
             self._recent.append(probability)
+            self._strong_windows = (
+                self._strong_windows + 1 if probability >= WHILE_SPEAKING.threshold else 0
+            )
             self._silent_windows = 0 if probability >= CLOSE_BELOW else self._silent_windows + 1
             if self.open:
                 self._quiet = 0 if probability >= CLOSE_BELOW else self._quiet + 1
@@ -90,6 +94,11 @@ class SpeechGate:
                 result.audio.append(bytes(WINDOW_BYTES))
         result.quiet_ms = self._silent_windows * WINDOW * 1000 // 16000
         return result
+
+    @property
+    def strong_speech_ms(self) -> int:
+        """Consecutive high-confidence voice in microphone time."""
+        return self._strong_windows * WINDOW * 1000 // 16000
 
     def voiced(self, *, dot_speaking: bool) -> bool:
         """The recent windows meet the gate's own opening rule: a voice, not a blip."""

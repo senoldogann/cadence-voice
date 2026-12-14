@@ -5,8 +5,8 @@ attention defeats the prefix cache), 1.9 ms per token, so every word of persona 
 paid for again and the first word came after about 450 ms. Here the attention state of everything
 said so far stays in memory; a turn only feeds the *new* tokens (about 20: the user's words and the
 chat-template marks). Measured on an M4 (``local/probe_mlx_cache.py``): first token 140 ms whether
-the conversation is 100 or 470 tokens long. That also means the persona can be as long as it needs
-to be: it is read once.
+the conversation is 100 or 470 tokens long. The persona must fit below the idle compaction threshold
+with room for recent exchanges, or every turn triggers compaction.
 
 The cache is matched to each new prompt token by token. Whatever differs (an answer the user did
 not hear to the end, a note) is cut off the end of the cache and re-read; everything before it is
@@ -24,7 +24,7 @@ from collections.abc import AsyncIterator, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Protocol
 
-from .persona import PERSONA
+from ..locales.voice_tr import LOCAL_PERSONA
 from .sentences import PieceSplitter
 
 log = logging.getLogger("cadence.local")
@@ -123,7 +123,7 @@ class MlxBrain:
         self,
         engine: Engine | None = None,
         *,
-        persona: str = PERSONA,
+        persona: str = LOCAL_PERSONA,
         max_tokens: int = 100,
         max_context_tokens: int = MAX_CONTEXT_TOKENS,
         keep_tokens: int = KEEP_TOKENS,

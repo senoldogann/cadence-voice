@@ -32,6 +32,7 @@ from .events import (
     UserTurnCommitted,
     UserTurnLimitExceeded,
 )
+from .locales import listening_for
 from .locales.base import Locale
 from .markers import MarkerFunction, MarkerPicker
 from .pace import Pace, PaceTracker
@@ -72,6 +73,7 @@ class TurnCoordinator:
     ) -> None:
         self._cfg = cfg
         self._locale = locale
+        self._listening = listening_for(locale)
         self._picker = picker or MarkerPicker(locale.markers)
         self._observer = observer
         self._pace = PaceTracker(fast_wps=locale.pace_fast_wps, slow_wps=locale.pace_slow_wps)
@@ -88,6 +90,7 @@ class TurnCoordinator:
         self._turn_speech_s = 0.0  # time spent speaking this turn, pauses between segments excluded
         self._last_speech_ended_at: float | None = None
         self._clause_words: list[str] = []
+        self._side_talk = False
         self._backchannels_this_turn = 0
         self._last_backchannel_at: float | None = None
         self._takeover_taken = False
@@ -135,8 +138,8 @@ class TurnCoordinator:
                 return []
             case UserTurnCommitted(t=t, text=text):
                 return self._on_turn_committed(t, text)
-            case UserTurnLimitExceeded(t=t):
-                return self._on_turn_limit(t)
+            case UserTurnLimitExceeded(t=t, transcript=transcript):
+                return self._on_turn_limit(t, transcript)
             case AgentStateChanged(state=state):
                 self._agent_speaking = state == "speaking"
                 if self._agent_speaking:
@@ -164,6 +167,18 @@ class TurnCoordinator:
             self._trace(t, "backchannel", "user_quiet", acted=False)
             return []
         clause = self._extend_clause(text)
+        listening = self._listening
+        if listening.requests_silence(text):
+            self._trace(t, "backchannel", "quiet_requested", acted=False)
+            return []
+        if listening.names_assistant(text):
+            self._side_talk = False
+        elif listening.withhold_ack(text) or listening.withhold_ack(clause):
+            self._side_talk = True
+        if self._side_talk:
+            self._clause_words.clear()
+            self._trace(t, "backchannel", "side_talk", acted=False)
+            return []
         held_for = 0.0 if self._turn_started_at is None else t - self._turn_started_at
         since_last = (
             math.inf if self._last_backchannel_at is None else t - self._last_backchannel_at
@@ -195,6 +210,16 @@ class TurnCoordinator:
         return [Backchannel(t, self._picker.pick(decision.function), decision.function)]
 
     def _on_turn_committed(self, t: float, text: str) -> list[Action]:
+        listening = self._listening
+        if listening.requests_silence(text):
+            self._trace(t, "opener", "quiet_requested", acted=False)
+            self._interrupted_text = None
+            self._start_new_turn(None)
+            return []
+        if listening.calls_someone_else(text) or listening.room_request(text):
+            self._trace(t, "opener", "side_talk", acted=False)
+            self._start_new_turn(None)
+            return []
         actions: list[Action] = []
 
         filler = policy.decide_filler(text, self.expected_latency_s(), self._cfg, self._locale)
@@ -243,7 +268,10 @@ class TurnCoordinator:
         self._start_new_turn(None)
         return actions
 
-    def _on_turn_limit(self, t: float) -> list[Action]:
+    def _on_turn_limit(self, t: float, transcript: str) -> list[Action]:
+        if self._side_talk or self._listening.withhold_ack(transcript):
+            self._trace(t, "takeover", "side_talk", acted=False)
+            return []
         verdict = policy.decide_takeover(self._takeover_taken)
         self._trace(t, "takeover", verdict.reason, acted=verdict.act)
         if not verdict.act:
@@ -272,6 +300,7 @@ class TurnCoordinator:
         self._turn_speech_s = 0.0
         self._last_speech_ended_at = None
         self._clause_words.clear()
+        self._side_talk = False
         self._backchannels_this_turn = 0
         self._takeover_taken = False
 

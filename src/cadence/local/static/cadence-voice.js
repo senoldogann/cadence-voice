@@ -103,9 +103,10 @@ function isQuestion(text, rules) { // the last few words decide
 const ENGAGED_MS = 15000;
 function ackAllowed(now, lastDotAudioAt, text, rules) {
   const said = (text || '').toLocaleLowerCase(rules.locale).trim();
+  if (!/\p{L}/u.test(said)) return false; // no guess before the first transcript
   if (rules.names.test(said)) return true;
-  if (rules.callsOther.test(said)) return false;
-  return now - lastDotAudioAt < ENGAGED_MS;
+  if (rules.callsOther.test(said.replace(/^[^\p{L}]+/u, ''))) return false;
+  return lastDotAudioAt > 0 && now - lastDotAudioAt < ENGAGED_MS;
 }
 function pickAck(acks, kind, last, random = Math.random) {
   const pool = acks.filter((a) => a.kind === kind && a.sound !== last);
@@ -143,7 +144,7 @@ function CadenceVoice(options = {}) {
     coupling = 0.5; gateOpen = false; lastPlayAt = -1e9; ownTurns = false;
     spoken = [];
     clipStart = 0; clipEnd = 0; working = false; workMurmurs = 0; lastWorkSoundAt = 0; lastProgressAt = -1e9;
-    acks = []; ackedThisTurn = false; spokeFrom = 0; lastLoud = 0; lastAudioAt = 0;
+    acks = []; ackedThisTurn = false; spokeFrom = 0; lastLoud = 0; lastAudioAt = -1e9;
     lastAckAt = -1e9; lastAckSound = ''; userText = '';
     rules = compileRules();
   }
@@ -224,8 +225,8 @@ function CadenceVoice(options = {}) {
     const quiet = now - lastLoud;
     if (quiet < ACK_AFTER_MS || quiet > ACK_AFTER_MS + 100) return;
     if (lastLoud - spokeFrom < MIN_TURN_MS || playerBusy || now - lastAudioAt < 500) return;
-    ackedThisTurn = true;
     if (now - lastAckAt < ACK_GAP_MS || !ackAllowed(now, lastAudioAt, userText, rules)) return;
+    ackedThisTurn = true;
     const kind = isQuestion(userText, rules) ? 'think' : 'continue';
     if (Math.random() > ACK_CHANCE[kind]) return;
     const clip = pickAck(acks, kind, lastAckSound);

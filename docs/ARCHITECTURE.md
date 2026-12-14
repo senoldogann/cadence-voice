@@ -45,11 +45,17 @@ The core never reads a clock, opens a socket or plays a sound. The same event st
 
 1. VAD reports speech: `UserSpeechStarted`. The coordinator notes when the user took the floor and starts counting actual speech time.
 2. STT emits a final segment: `UserTranscript(final=True)`, passed through untouched. The **core** decides what it means: if VAD has already closed the speech segment the turn is probably over and a reply is on its way, so nothing is done (`user_quiet`). Otherwise the segment is added to the clause being spoken (accumulated up to the end of the sentence, last 14 words).
-3. `policy.decide_backchannel` checks, in order: enabled, agent silent, user held the floor long enough, per-turn cap, cooldown, clause long enough, not a question (clause *or* latest segment), then picks the function: empathy for bad news, interest for good news, otherwise continue. The first failing check is the recorded reason. If the clips are not rendered yet the decision is `no_audio` and no budget is spent.
+3. The coordinator suppresses listening sounds and takeovers during apparent side talk. The flag clears on direct address or a new turn. For the remaining segments, `policy.decide_backchannel` checks, in order: enabled, agent silent, user held the floor long enough, per-turn cap, cooldown, clause long enough, not a question (clause *or* latest segment), then picks the function: empathy for bad news, interest for good news, otherwise continue. The first failing check is the recorded reason. If the clips are not rendered yet the decision is `no_audio` and no budget is spent.
 4. A `Backchannel` action makes the adapter play the pre-rendered clip on the background track. The clip is stopped the moment the agent starts speaking.
 5. The turn detector commits the turn: `UserTurnCommitted`. The coordinator may answer with a `Filler` (only if recent replies were slow), a `ContextNote` (the user cut the agent off) and a `PaceChanged` (the user's tempo class changed). The adapter says the filler, adds the note to this reply's context and updates the agent's standing instructions for a pace change.
 6. When the reply finishes, LiveKit's message metrics become a `ReplyLatencyMeasured` event for the *next* turn. The value is the pipeline latency, never the end-to-end one when a filler played, so a filler cannot teach the policy that the system is slow. LiveKit splits the numbers over two messages: the assistant's report carries the LLM first-token and TTS first-byte times, the *user's* carries the end-of-turn delay; the adapter pairs them.
 7. If the user keeps talking past the limit, LiveKit raises the turn-limit event. The core takes the floor once per monologue (`Takeover`); the adapter says the phrase without allowing interruption and asks the model to reply to the monologue's transcript with tools disabled.
+
+## Turkish speech and playback
+
+The listening rules in `locales/` distinguish cues that only suppress a brief listening sound from stronger evidence that should suppress an answer. LiveKit translates the latter into `StopResponse`. The default Gemini bridge checks the available transcript before first audio. With the optional name judge enabled, its verdict and timeout rules still govern name calls.
+
+The Mac loop can pause playback while Apple dictation resolves overlapping speech. It freezes the playback clock so the interruption note only includes words heard before the pause. A short affirmative or a clear aside resumes the queue. A correction discards it and receives a new answer. A standalone stop discards it silently. The transport-only session has no dictation and stops on confirmed speech.
 
 ## Design decisions
 

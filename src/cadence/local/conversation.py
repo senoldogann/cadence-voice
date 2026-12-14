@@ -11,8 +11,8 @@ module owns is timing:
   told to close the utterance at each pause, so that its final text is ready as early as possible;
 * at the end of the turn the opener plays at once, and the brain starts on the best text so far
   (*speculation*); when the final text arrives it is kept if it says the same, or replaced;
-* when the user speaks while the agent is audible, the session stops it in the same event-loop
-  turn, and the words that were actually heard go back to the core as an interruption.
+* when voices overlap, playback pauses. A short acknowledgement resumes the queue. A real
+  interruption reports the words heard before the pause to the core.
 """
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
-import difflib
 import logging
 import time
 from collections import deque
@@ -38,7 +37,7 @@ from ..events import (
     UserTranscript,
     UserTurnCommitted,
 )
-from ..locales import TURKISH
+from ..locales import TURKISH, listening_for
 from ..locales.base import Locale
 from ..markers import PRERENDERED_FUNCTIONS, MarkerFunction
 from ..settings import Settings
@@ -46,7 +45,7 @@ from . import protocol
 from .brains import Brain
 from .clips import ClipBank, scale_pcm
 from .engines import SpeechToText, TextToSpeech, Transcript
-from .session import Interruption, SendBytes, SendText, Session
+from .session import DictatedSession, Interruption, SendBytes, SendText, Session
 from .vad import SpeechDetector, VadEvent
 
 log = logging.getLogger("cadence.local")
@@ -54,7 +53,6 @@ log = logging.getLogger("cadence.local")
 _PREROLL_S = 0.32  # audio kept from before the detector was sure it was speech
 _FINALS_TIMEOUT_S = 0.3  # how long to wait for dictation after the turn ended
 _AFTER_BACKCHANNEL_S = 1.0  # no opener this soon after a "hı hı"
-_KEEP_SIMILARITY = 0.85  # a final text this close to the speculated one is not worth a restart
 _BYTES_PER_MIC_SECOND = protocol.MIC_RATE * 2
 
 
@@ -118,12 +116,13 @@ class Conversation:
         self._cfg = settings or local_settings()
         self._speculative = speculative
         self._locale = locale or local_locale()
+        self._listening = listening_for(self._locale)
         self._coordinator = TurnCoordinator(
             self._cfg, self._locale, backchannel_audio_ready=bool(len(self._clips))
         )
         self._raw_send_bytes = send_bytes
         self._clip_sending = False
-        self._session = Session(
+        self._session = DictatedSession(
             self._send_audio,
             send_text,
             detector=detector,
@@ -142,6 +141,7 @@ class Conversation:
         self._committed = asyncio.Event()  # the end of the user's turn has been decided
         self._backchannel_at = -1e9  # when the last "hı hı" was played
         self._early = False  # the turn was taken at a pause because it was a question
+        self._overlap_at = 0.0
         self._pause_at = 0.0
         self._paused = False  # the detector heard a pause and the turn is not over yet
         self._turn = _Turn()
@@ -177,6 +177,7 @@ class Conversation:
 
     async def start(self) -> None:
         await self._stt.start()
+        await self._session.send(protocol.turns(own=True))
         self._reading = asyncio.create_task(self._read_transcripts(), name="transcripts")
         for engine in (self._tts, self._brain):
             warm = getattr(engine, "warm_up", None)
@@ -215,8 +216,7 @@ class Conversation:
     # --- audio in ----------------------------------------------------------------------------
 
     def _collect_vad(self, event: VadEvent) -> None:
-        # ``on_vad`` runs inside ``session.feed_mic``; the events are handled after it returns,
-        # so that an interruption has already happened by the time the turn logic sees them.
+        # Handle events after the session has paused any overlapping playback.
         self._vad_events.append(event)
 
     async def feed_mic(self, pcm: bytes) -> None:
@@ -267,12 +267,13 @@ class Conversation:
             self._paused = True
             self._pause_at = now
             await self._close_utterance()
-            if await self._backchannel_chance(now):
+            if not self._session.held and await self._backchannel_chance(now):
                 self._backchannel_at = now
         elif event.kind == "end":
             self._paused = False
             await self._close_utterance()
-            self._coordinator.handle(UserSpeechEnded(t=now))
+            if not self._session.held:
+                self._coordinator.handle(UserSpeechEnded(t=now))
             if self._early:  # a question: the turn was already taken at the pause
                 self._early = False
                 return
@@ -298,7 +299,11 @@ class Conversation:
             self._turn.carried = self._reply_text
         self._reply_alive = False
         self._started = None
-        self._coordinator.handle(UserSpeechStarted(t=now))
+        # A listener's agreement does not start a new conversational turn.
+        if self._session.held:
+            self._overlap_at = now
+        else:
+            self._coordinator.handle(UserSpeechStarted(t=now))
         await self._session.send(protocol.state("listening"))
         await self._open_utterance()
 
@@ -312,7 +317,7 @@ class Conversation:
             return False
         self._turn.clause_cursor = len(words)
         actions = self._coordinator.handle(UserTranscript(t=now, text=" ".join(fresh), final=True))
-        log.debug("backchannel chance on %r: %s", " ".join(fresh), self._coordinator.trace[-1])
+        log.debug("backchannel decision", extra={"reason": self._coordinator.trace[-1].reason})
         await self._act(actions)
         return any(isinstance(action, Backchannel) for action in actions)
 
@@ -324,7 +329,7 @@ class Conversation:
 
     def _take(self, transcript: Transcript) -> None:
         turn = self._turn
-        log.debug("stt %s %r", transcript.kind, transcript.text)
+        log.debug("dictation update", extra={"kind": transcript.kind})
         self._transcript_event.set()
         if transcript.kind == "volatile":
             turn.volatile = transcript.text
@@ -343,7 +348,7 @@ class Conversation:
     async def _speculate(self, text: str) -> None:
         if not self._paused or self._utterance_open or text != self._turn.text():
             return  # the user went on, or newer text has come in
-        if len(text.split()) < 2:
+        if self._session.held or len(text.split()) < 2 or self._listening.stay_silent(text):
             return
         await self._ensure_reply(text)
         if len(text.split()) >= 3 and self._locale.is_question(text) and not self._early:
@@ -361,26 +366,55 @@ class Conversation:
             await self._wait_for_finals()  # nothing heard yet: dictation may still produce it
             text_now = self._turn.text()
         if not text_now:
+            if self._session.held:
+                await self._session.resume()
+                await self._session.send(protocol.state("speaking"))
             self._reset_turn()
             return  # a noise, not a turn
+        # Prepare an ordinary answer in parallel with dictation. Keep the speaker,
+        # including opener clips, closed until the final words identify the listener.
+        if (
+            self._turn.volatile
+            and not self._session.held
+            and self._speculative
+            and not self._listening.stay_silent(text_now)
+        ):
+            await self._ensure_reply(text_now)
+        if self._turn.volatile:
+            await self._wait_for_finals()
+        final = self._turn.text() or text_now
+        if self._session.held:
+            if (
+                self._listening.is_continuer(final)
+                or self._listening.calls_someone_else(final)
+                or self._listening.room_request(final)
+            ):
+                await self._session.resume()
+                await self._session.send(protocol.caption("user", final, final=True))
+                await self._session.send(protocol.state("speaking"))
+                self._reset_turn()
+                return
+            await self._session.interrupt()
+            self._coordinator.handle(UserSpeechStarted(t=self._overlap_at))
+            self._coordinator.handle(UserSpeechEnded(t=ended_at))
+        actions = self._coordinator.handle(UserTurnCommitted(t=ended_at, text=final))
+        await self._session.send(protocol.caption("user", final, final=True))
+        if self._listening.stay_silent(final):
+            await self._take_back_reply()
+            self._reset_turn()
+            await self._session.send(protocol.state("listening"))
+            return
         self._turn_ended_at = ended_at
         self._marks = {}
         self._mark("turn_committed")
         self._first_audio_pending = True
-        self._committed.set()
-        actions = self._coordinator.handle(UserTurnCommitted(t=ended_at, text=text_now))
         await self._session.send(protocol.state("thinking"))
         await self._act(actions)
         self._turn_notes, self._pending_notes = self._pending_notes, []
         self._turn_filler, self._pending_filler = self._pending_filler, []
-        if self._speculative:
-            await self._ensure_reply(text_now)
-        await self._wait_for_finals()
         self._mark("finals_in")
-        final = self._turn.text()
-        await self._session.send(protocol.caption("user", final or text_now, final=True))
-        if not self._speculative or self._differs(final, self._reply_text or text_now):
-            await self._start_reply(final or text_now)
+        await self._ensure_reply(final)
+        self._committed.set()
         self._reset_turn()
 
     async def _wait_for_finals(self) -> None:
@@ -393,14 +427,6 @@ class Conversation:
             self._transcript_event.clear()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._transcript_event.wait(), left)
-
-    def _differs(self, final: str, speculated: str) -> bool:
-        """Is the final text worth a new reply? Tiny recognizer corrections are not, once the
-        reply is audible; before that a restart costs nothing the user can hear."""
-        if not final or final == speculated:
-            return False
-        ratio = difflib.SequenceMatcher(None, final.lower(), speculated.lower()).ratio()
-        return not (ratio >= _KEEP_SIMILARITY and self._session.playing)
 
     def _mark(self, name: str) -> None:
         """Record when a stage of the turn happened, in ms after the user stopped speaking."""
@@ -501,7 +527,7 @@ class Conversation:
         await self._raw_send_bytes(pcm)
 
     def _on_interruption(self, cut: Interruption) -> None:
-        log.info("interrupted after %.2f s: %r", cut.heard_s, cut.spoken_text)
+        log.info("speech interrupted", extra={"heard_s": cut.heard_s})
         self._coordinator.handle(
             AgentSpeechInterrupted(t=self._clock(), spoken_text=cut.spoken_text)
         )

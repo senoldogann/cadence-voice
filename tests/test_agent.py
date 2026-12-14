@@ -11,6 +11,7 @@ import pytest
 from livekit.agents import (
     AgentStateChangedEvent,
     ConversationItemAddedEvent,
+    StopResponse,
     UserInputTranscribedEvent,
     UserStateChangedEvent,
     UserTurnExceededEvent,
@@ -197,6 +198,16 @@ def user_message(text):
 def turn_context():
     added = []
     return SimpleNamespace(add_message=lambda **kw: added.append(kw)), added
+
+
+async def test_side_talk_stops_livekit_before_reply_scheduling() -> None:
+    agent = RecordingAgent(make_runtime())
+    ctx, added = turn_context()
+    with pytest.raises(StopResponse):
+        await agent.on_user_turn_completed(ctx, user_message("Zeynep, suyu bana uzatır mısın?"))
+    assert not agent.said
+    assert not added
+    await agent.on_user_turn_completed(ctx, user_message("Dot, saat kaç?"))
 
 
 async def test_turn_completion_speaks_the_filler_and_injects_the_resume_note():
@@ -408,7 +419,7 @@ def test_without_a_player_the_core_is_simply_not_ready_and_nothing_crashes():
 def test_interrupted_assistant_message_reaches_the_coordinator(wired):
     session, rt = wired
     session.fire("conversation_item_added", assistant(SPOKEN, interrupted=True))
-    notes = rt.coordinator.handle(UserTurnCommitted(9.0, "dur"))
+    notes = rt.coordinator.handle(UserTurnCommitted(9.0, "devam et"))
     assert [n.topic for n in notes] == ["resume"]
 
 

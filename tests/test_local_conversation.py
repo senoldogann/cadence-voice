@@ -226,9 +226,11 @@ async def test_speaking_over_the_agent_stops_it_and_the_next_reply_remembers_whe
     await until(lambda: wire.count("speech") >= 2 and conversation.session.playing)
     await asyncio.sleep(0.05)
     await feed(conversation, 12)  # the user starts talking while the speech plays
-    assert wire.count("stop") == 1
+    assert wire.count("gate") == 1
+    assert wire.count("stop") == 0
     await feed(conversation, 14)
     await until(lambda: len(brain.calls) >= 2)
+    assert wire.count("stop") == 1
     assert brain.calls[1][0].startswith("dur dur")
     assert any("yarıda kesildi" in note for note in brain.calls[1][1])
     await conversation.aclose()
@@ -303,3 +305,58 @@ async def test_a_statement_still_waits_for_the_end_of_the_turn() -> None:
     await asyncio.sleep(0.2)
     assert wire.count("audio") == 0  # prepared, maybe, but not said
     await conversation.aclose()
+
+
+async def test_side_question_stays_silent_then_a_direct_question_is_answered() -> None:
+    aside = "Zeynep su'yu bana uzatır mısın?"
+    direct = "Dot, bana bir fikir verir misin?"
+    stt = FakeSTT([aside, direct], volatile=aside)
+    brain = FakeBrain("Tabii.")
+    conversation, wire, _ = build(stt, brain, ([SPEECH] * 8 + [QUIET] * 14) * 2)
+    await conversation.start()
+    try:
+        await feed(conversation, 22)
+        await until(lambda: wire.count("caption") >= 1)
+        assert not brain.calls
+        assert wire.count("audio") == 0
+        await feed(conversation, 22)
+        await until(lambda: wire.count("audio") >= 1)
+        assert [line for line, _ in brain.calls] == [direct]
+    finally:
+        await conversation.aclose()
+
+
+async def test_brief_agreement_resumes_the_queue_but_stop_discards_it() -> None:
+    stt = FakeSTT(["Evet.", "Dot, dur!"])
+    brain = FakeBrain("Unwanted reply")
+    scores = ([SPEECH] * 8 + [QUIET] * 14) * 2
+    conversation, wire, _ = build(stt, brain, scores)
+    await conversation.start()
+    try:
+        await conversation.session.say("Biraz daha anlatayım.")
+        await until(lambda: conversation.session.playing)
+        await feed(conversation, 22)
+        await until(lambda: wire.count("resume") == 1)
+        assert not wire.count("stop")
+        assert conversation.session.playing
+        await feed(conversation, 22)
+        await until(lambda: wire.count("stop") == 1)
+        assert not conversation.session.playing
+        assert wire.count("resume") == 1
+        assert not brain.calls
+    finally:
+        await conversation.aclose()
+
+
+async def test_corrected_side_talk_cancels_the_speculative_answer_before_audio() -> None:
+    stt = FakeSTT(["Oğlum, montunu giy."], volatile="Bugün montunu")
+    brain = FakeBrain("This must stay silent.")
+    conversation, wire, _ = build(stt, brain, [SPEECH] * 8 + [QUIET] * 14)
+    await conversation.start()
+    try:
+        await feed(conversation, 22)
+        await until(lambda: wire.count("caption") == 1)
+        assert brain.calls
+        assert wire.count("audio") == 0
+    finally:
+        await conversation.aclose()

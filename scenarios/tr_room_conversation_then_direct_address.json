@@ -1,0 +1,24 @@
+{
+  "name": "tr_room_conversation_then_direct_address",
+  "description": "Stay quiet across a second sentence to a child, then listen again when called.",
+  "locale": "tr",
+  "seed": 1,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 4.0, "text": "Oğlum, ayakkabılarını giy artık.", "final": true},
+    {"type": "user_transcript", "t": 6.0, "text": "Servis birazdan kapıya gelir.", "final": true},
+    {"type": "user_turn_limit_exceeded", "t": 7.0, "transcript": ""},
+    {"type": "user_transcript", "t": 8.0, "text": "Dot, bugün işten erken çıktım", "final": true},
+    {"type": "user_speech_ended", "t": 9.0}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 1,
+      "takeover": 0
+    },
+    "reasons": {
+      "side_talk": 3,
+      "clause_boundary": 1
+    }
+  }
+}

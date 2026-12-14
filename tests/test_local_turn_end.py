@@ -576,3 +576,18 @@ async def test_the_whole_sentences_work_call_ends_a_half_answer_google_never_clo
     assert page.audio == 3  # its "bakıyorum" is heard
     release.set()
     await asyncio.gather(*conversation._tasks)
+
+
+async def test_sustained_overlap_yields_within_half_a_second() -> None:
+    page = Page()
+    kinds, ws = await run(0.9, [0.96] * 15, page=page, dot="speaking")
+    assert turn_messages(kinds) == ["activityStart"]
+    assert first_audio_after(ws, 1) == window(0)
+    assert "stop:" in page.events
+
+
+async def test_quiet_after_a_short_interjection_does_not_confirm_a_turn() -> None:
+    page = Page()
+    kinds, _ = await run(0.9, [0.96] * 13 + [0.1] * 12, page=page, dot="speaking")
+    assert kinds == []
+    assert "resume:" in page.events

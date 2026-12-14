@@ -4,7 +4,13 @@
 
 It ships with **Turkish** as the flagship language and **English**, and a language is one small file ([docs/ADDING_A_LANGUAGE.md](docs/ADDING_A_LANGUAGE.md)).
 
-## Try it in 2 minutes
+## Talk locally on an Apple silicon Mac
+
+From this checkout, run `make voice` on macOS with Turkish dictation and the Swift compiler available. The first run downloads Gemma and Pocket TTS Turkish. Speech recognition, replies and speech synthesis run on the Mac without an API key.
+
+During an answer, try a short “evet”, then “dur”. The first lets the speaker continue and the second discards the queued answer. Clear requests to someone in the room can also pass without a reply. This relies on the transcript and can miss ambiguous speech. See [the local evaluation](docs/EVALUATION.md#local-turkish-overlap).
+
+## Try Gemini Live in 2 minutes
 
 You need [uv](https://docs.astral.sh/uv/), a microphone, and a free Gemini API key ([aistudio.google.com/apikey](https://aistudio.google.com/apikey); a project without billing is enough).
 
@@ -14,7 +20,7 @@ uvx --from "cadence-voice[voice] @ git+https://github.com/senoldogann/cadence-vo
 
 It installs straight from GitHub (no PyPI release), asks for the key when `GEMINI_API_KEY` is not set (hidden, kept only in that process), and opens the voice page on <http://127.0.0.1:8780>. It talks only. Add `--demo-work` for a fake 6-second lookup tool, to hear the short progress line instead of silence and the hand-back of the result. The assistant is Dot, the Turkish persona; speak Turkish to it for the full effect. The microphone audio goes to Google, and on the free tier Google may use it to improve its products.
 
-There are two ways in:
+For hosted speech, choose a path below.
 
 | | **Live path** (recommended) | **LiveKit worker** |
 |---|---|---|

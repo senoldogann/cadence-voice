@@ -172,3 +172,18 @@ def test_without_rules_nothing_is_a_question_or_a_call() -> None:
         timeout=30,
     )
     assert json.loads(done.stdout) == [[False, False]]
+
+
+@needs_node
+def test_recent_audio_alone_cannot_authorize_an_ack() -> None:
+    assert allowed(
+        [
+            (4000, 0, "Bugün yeni bir şey öğrendim"),
+            (4000, 3000, ""),
+            (4000, 3000, "…"),
+            (4000, 3000, "Emir, gel bak, sen de makarna ister misin?"),
+            (4000, 3000, "Zeynep suyu bana uzatır mısın?"),
+            (4000, 3000, "Alo, beni duyuyor musun?"),
+            (4000, 3000, "Dot, sence ne yapmalıyım?"),
+        ]
+    ) == [False, False, False, False, False, False, True]

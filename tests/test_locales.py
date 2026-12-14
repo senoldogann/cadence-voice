@@ -252,3 +252,23 @@ def test_a_single_waiting_line_is_refused() -> None:
 
     with pytest.raises(ValueError, match="work_waiting"):
         dataclasses.replace(voice_tr.COPY, work_waiting=("tek",))
+
+
+@pytest.mark.parametrize(
+    ("text", "quiet"),
+    [
+        ("Alo, sesin gelmiyor.", True),
+        ("Sana söylemedim.", True),
+        ("Dur, bunu bir de İngilizce anlat.", False),
+        ("Oğlum, montunu giy dedim ama beni duymadı.", False),
+        ("Suyu bana uzatır mısın İngilizce nasıl denir?", False),
+        ("Kızım, çantanı aldın mı?", True),
+        ("Zeynep, suyu bana uzatır mısın? Dot, saat kaç?", False),
+    ],
+)
+def test_turkish_listening_distinguishes_asides_from_reported_speech(
+    text: str, quiet: bool
+) -> None:
+    from cadence.locales.voice_tr import LISTENING
+
+    assert LISTENING.stay_silent(text) is quiet

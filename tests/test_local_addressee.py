@@ -694,9 +694,13 @@ async def test_the_assistant_named_first_is_never_judged() -> None:
     await conversation.aclose()
 
 
-async def test_no_judge_wired_changes_nothing() -> None:
+async def test_no_judge_uses_room_cues_and_keeps_ambiguous_openers() -> None:
     conversation, page = with_judge(None)
     await say(conversation, NAME_CALL)
+    await answer(conversation)
+    assert page.audio == 0
+    await done(conversation)
+    await say(conversation, "Anladım, peki bunu nasıl yaparım?")
     await answer(conversation)
     assert page.audio > 0
     await conversation.aclose()

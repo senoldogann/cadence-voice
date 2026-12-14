@@ -250,3 +250,37 @@ async def test_a_suspect_that_outlives_the_agent_becomes_an_ordinary_turn() -> N
     await session.feed_mic(MIC_WINDOW * 1)
     assert [event.kind for event in seen] == ["start"]
     assert "stop" not in wire.kinds()
+
+
+async def test_streamed_noise_cannot_earn_confirmation_during_silence() -> None:
+    scores = [0.95] * 3 + [0.0] * 15
+    session, wire, _ = make(detector=scripted_detector(*scores), barge_in_confirm_s=0.15)
+    await session.say("Anlatıyorum.")
+    await settle()
+    for _ in scores:
+        await session.feed_mic(MIC_WINDOW)
+    assert "stop" not in wire.kinds()
+    assert session.playing
+
+
+async def test_a_held_queue_does_not_count_as_heard() -> None:
+    from cadence.local.session import DictatedSession
+
+    clock, wire = FakeClock(), Wire()
+    session = DictatedSession(
+        wire.send_bytes,
+        wire.send_text,
+        detector=scripted_detector(0.9, 0.9),
+        synth=Mouth(),
+        clock=clock,
+    )
+    await session.say("Anlatıyorum.")
+    await settle()
+    clock.now += 0.4
+    await session.feed_mic(MIC_WINDOW * 2)
+    clock.now += 3
+    assert session.heard_s() == pytest.approx(0.4)
+    await session.resume()
+    clock.now += 0.2
+    assert session.heard_s() == pytest.approx(0.6)
+    await session.aclose()
