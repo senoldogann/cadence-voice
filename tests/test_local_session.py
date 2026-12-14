@@ -11,7 +11,7 @@ from cadence.local.session import Session
 from cadence.local.vad import WINDOW_SAMPLES, SpeechDetector
 
 CHUNK_S = 0.1
-CHUNK = bytes(int(protocol.SPEAKER_RATE * 2 * CHUNK_S))
+CHUNK = b"\x01\x00" * int(protocol.SPEAKER_RATE * CHUNK_S)  # sound: silence is a pause
 
 
 class FakeClock:
@@ -339,3 +339,47 @@ async def test_a_fading_knock_does_not_pause_but_sustained_soft_speech_does() ->
     await session.feed_mic(MIC_WINDOW * 7)
     assert session.held
     await session.aclose()
+
+
+SILENCE = bytes(len(CHUNK))  # 100 ms of digital silence: a pause
+
+
+class PausingMouth:
+    """Every piece is ``chunks`` of sound and then a pause, the way the voice ends a sentence."""
+
+    def __init__(self, chunks: int) -> None:
+        self.chunks = chunks
+
+    async def synthesize(self, text):
+        for _ in range(self.chunks):
+            yield CHUNK
+        yield SILENCE
+
+
+async def pieces_of(*texts: str):
+    for text in texts:
+        yield text
+
+
+async def test_a_pause_is_played_between_two_pieces_and_not_after_the_last() -> None:
+    session, wire, clock = make(PausingMouth(chunks=1))
+    await session.speak(pieces_of("Bir.", "İki."))
+    await settle()
+    assert wire.audio == [CHUNK, SILENCE, CHUNK]
+    assert wire.kinds() == ["state", "speech-start", "speech-end"]
+    clock.now += 0.31  # the two words and the pause between them
+    assert not session.playing
+
+
+async def test_a_pause_between_pieces_is_time_heard_without_words() -> None:
+    cuts = []
+    session, _, clock = make(
+        PausingMouth(chunks=5), detector=scripted_detector(0.9, 0.9), on_interruption=cuts.append
+    )
+    await session.speak(pieces_of("Bir iki.", "Üç dört.", "Beş altı."))
+    await settle()
+    clock.now += 0.85  # the first piece, the pause after it, and half of the second piece
+    await session.feed_mic(MIC_WINDOW * 2)
+    (cut,) = cuts
+    assert cut.spoken_text == "Bir iki. Üç"
+    assert cut.total_s == pytest.approx(1.7)  # the pause after the last piece was never sent

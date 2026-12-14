@@ -8,6 +8,8 @@ time, 20 ms per frame, like the page's microphone, followed by silence. Measured
 
   first sound   end of the user's speech  -> first audio byte of any kind (opener or answer)
   answer        end of the user's speech  -> first audio byte of the reply itself
+  audible       end of the user's speech  -> first loud sample of the reply, from a speaker that
+                plays every packet as soon as the one before it has ended
   barge-in      first sample of the user's interruption -> the playback pause request
 
 "End of speech" is the last loud sample the client sent (trailing silence of the recording is
@@ -26,10 +28,13 @@ import time
 from dataclasses import dataclass, field
 
 import aiohttp
+import numpy as np
 
 from cadence.bench.audio import speech
+from cadence.local.protocol import SPEAKER_RATE
 
 FRAME = 320  # 20 ms at 16 kHz
+LOUD_RMS = 0.01  # a 10 ms window of the reply at or above this is heard
 SENTENCES = [
     "Merhaba, bugün nasılsın?",
     "Yarın sabah erken kalkmam gerekiyor, ne önerirsin?",
@@ -48,10 +53,21 @@ def render(voice: str, text: str) -> bytes:
     return speech(text, voice)
 
 
+def first_loud_s(pcm: bytes) -> float | None:
+    """Seconds into a packet of speaker audio at which its first loud 10 ms window starts."""
+    window = SPEAKER_RATE // 100
+    samples = np.frombuffer(pcm[: len(pcm) - len(pcm) % 2], dtype="<i2").astype(np.float32)
+    count = len(samples) // window
+    levels = np.sqrt(((samples[: count * window] / 32768).reshape(count, window) ** 2).mean(axis=1))
+    loud = np.flatnonzero(levels >= LOUD_RMS)
+    return float(loud[0]) * 0.01 if loud.size else None
+
+
 @dataclass
 class Result:
     first_sound_ms: float | None = None
     answer_ms: float | None = None
+    audible_ms: float | None = None
     opener: bool = False
     log: list[str] = field(default_factory=list)
 
@@ -83,6 +99,7 @@ class Listener:
     def __init__(self, ws: aiohttp.ClientWebSocketResponse) -> None:
         self.ws = ws
         self.audio: list[tuple[float, bool, int]] = []  # (time, inside a speech phase, bytes)
+        self.loud_s: list[float | None] = []  # per packet: where its first loud window starts
         self.pauses: list[float] = []
         self.speech_phase = False
         self.ready = asyncio.Event()
@@ -94,6 +111,7 @@ class Listener:
             now = time.perf_counter()
             if message.type == aiohttp.WSMsgType.BINARY:
                 self.audio.append((now, self.speech_phase, len(message.data)))
+                self.loud_s.append(first_loud_s(message.data))
             elif message.type == aiohttp.WSMsgType.TEXT:
                 data = json.loads(message.data)
                 if data["type"] == "state" and data["state"] == "listening":
@@ -132,6 +150,19 @@ class Listener:
         opener = bool(sounds) and not sounds[0][1]
         return first, answer, opener
 
+    def audible_since(self, t0: float) -> float | None:
+        """ms after ``t0`` until the reply is heard: the first loud window of its speech, played
+        by a speaker that starts each packet when it arrives or when the one before it ends."""
+        free = 0.0
+        for (t, speaking, size), loud_s in zip(self.audio, self.loud_s, strict=True):
+            if t < t0:
+                continue
+            start = max(t, free)
+            free = start + size / (2 * SPEAKER_RATE)
+            if speaking and loud_s is not None:
+                return (start + loud_s - t0) * 1000
+        return None
+
 
 async def main_async(args: argparse.Namespace) -> None:
     sentences = [render(args.voice, text) for text in (args.say or SENTENCES)]
@@ -153,10 +184,12 @@ async def main_async(args: argparse.Namespace) -> None:
             await silence(ws, args.wait)  # the reply comes during this silence
             await listener.let_it_finish(ws, end)
             first, answer, opener = listener.since(end)
-            turns.append(Result(first, answer, opener))
+            audible = listener.audible_since(end)
+            turns.append(Result(first, answer, audible, opener))
             print(
                 f"{index + 1:2d} first sound {first and round(first)} ms"
-                f"{' (opener)' if opener else ''}, reply {answer and round(answer)} ms",
+                f"{' (opener)' if opener else ''}, reply {answer and round(answer)} ms"
+                f", audible {audible and round(audible)} ms",
                 flush=True,
             )
             await asyncio.sleep(args.gap)
@@ -203,6 +236,7 @@ async def main_async(args: argparse.Namespace) -> None:
         [t.first_sound_ms for t in turns if t.opener and t.first_sound_ms],
     )
     report("reply first sound", [t.answer_ms for t in turns if t.answer_ms])
+    report("reply audible", [t.audible_ms for t in turns if t.audible_ms])
     report("barge-in pause request", pauses)
     print(
         f"turns {len(turns)}, openers {sum(t.opener for t in turns)}, load {os.getloadavg()[0]:.1f}"
