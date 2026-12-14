@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+`cadence-bench --arms local` scores the free on-device engine (`VoiceAgent.local`) on the same scenes as Gemini Live, alone (no key, no network; filed as `<date>-local`) or next to the off and on arms (`<date>-<model>+local`). The local engine takes no tool, so the work scenes are not played to it; the scorecard shows "not measured" on those rows and the report lists them in `run.not_measured`.
+
 A noise as Dot starts answering no longer cuts the answer (own turns, 2026-12-07). Within 2 s of a hand-over (`GOES_ON_S`) any sound under Dot's audible answer reopened the turn at once, and Google dropped the answer: on a phone a buzz or a rest of Dot's own voice the echo cancellation let through did that to almost every answer (4 times in one 45 s call). Now a voice under Dot's answer is weighed the same way at any time (`YIELD_CONFIRM_MS` / `YIELD_DISMISS_MS`), also when the gate stayed open over the hand-over; a sentence that really goes on is confirmed after 600 ms and reopens the same turn with all of it, the early answer dropped up to its turnComplete as before. Before Dot is audible a reopen is still immediate.
 
 Opt-in ticket on the socket's first frame (docs/INTEGRATION.md). The ticket must never go in the URL.
