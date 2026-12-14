@@ -4,12 +4,16 @@ import asyncio
 import dataclasses
 import threading
 from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 
 import pytest
+from aiohttp.test_utils import TestClient, TestServer
 
 from cadence.local import agent as agent_module
 from cadence.local.apple import AppleSpeechToText
+from cadence.local.clips import marker_directory
 from cadence.local.mlx_brain import MlxBrain, MlxEngine, MlxRuntime
+from cadence.local.startup import launch_app
 from cadence.locales import voice_en, voice_tr
 from cadence.locales.live import LiveCopy, LocalCopy
 from cadence.markers import MarkerFunction
@@ -27,8 +31,10 @@ async def drop_text(text: str) -> None:
 class SilentVoice:
     def __init__(self) -> None:
         self.closed = False
+        self.rendered: list[str] = []
 
     async def synthesize(self, text: str) -> AsyncIterator[bytes]:
+        self.rendered.append(text)
         yield b"\x00\x00"
 
     async def aclose(self) -> None:
@@ -90,7 +96,8 @@ class Edges:
 
 
 @pytest.fixture
-def edges(monkeypatch: pytest.MonkeyPatch) -> Edges:
+def edges(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Edges:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
     return Edges(monkeypatch)
 
 
@@ -174,3 +181,76 @@ async def test_a_failed_load_releases_the_voice_and_the_model(edges: Edges) -> N
     assert not agent.loaded
     assert edges.voices[0].closed
     assert edges.runtimes[0].pool._shutdown
+
+
+async def test_only_missing_or_invalid_markers_need_speech_on_restart(edges: Edges) -> None:
+    first = VoiceAgent.local(voice_en.COPY)
+    await first.load()
+    await first.aclose()
+    rendered = edges.voices[0].rendered
+    assert "well" in rendered
+
+    second = VoiceAgent.local(voice_en.COPY, voice="alba")
+    await second.load()
+    await second.aclose()
+    assert not edges.voices[1].rendered
+    assert second._clips.get("well") == first._clips.get("well") == b"\x00\x00"
+
+    clip = next(marker_directory("en", "alba").iterdir())
+    clip.write_bytes(clip.read_bytes()[:-2] + b"\x01\x00")
+    third = VoiceAgent.local(voice_en.COPY)
+    await third.load()
+    await third.aclose()
+    assert len(edges.voices[2].rendered) == 1
+    assert len(third._clips) == len(first._clips)
+
+    other = VoiceAgent.local(voice_en.COPY, voice="marius")
+    await other.load()
+    await other.aclose()
+    assert edges.voices[3].rendered == rendered
+
+
+async def test_standalone_page_is_reachable_while_engines_load_together(
+    edges: Edges, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    warming = asyncio.Event()
+    release = asyncio.Event()
+    model_ready = asyncio.Event()
+    start = MlxRuntime.start
+
+    async def warm_up(self: SilentVoice) -> None:
+        warming.set()
+        await release.wait()
+
+    async def load_model(self: MlxRuntime) -> None:
+        await warming.wait()
+        await start(self)
+        model_ready.set()
+
+    monkeypatch.setattr(SilentVoice, "warm_up", warm_up, raising=False)
+    monkeypatch.setattr(MlxRuntime, "start", load_model)
+    agent = VoiceAgent.local(voice_tr.COPY)
+    async with TestClient(TestServer(launch_app(agent, False))) as http:
+        async with asyncio.TaskGroup() as group:
+            group.create_task(agent.load())
+            try:
+                await asyncio.wait_for(model_ready.wait(), timeout=2)
+                page = await http.get("/?autostart=1")
+                assert page.headers["Cache-Control"] == "no-store"
+                assert voice_tr.PREPARING in await page.text()
+                assert (await http.get("/health")).status == 503
+                assert (await http.get("/ws")).status == 503
+            finally:
+                release.set()
+        assert (await http.get("/health")).status == 200
+        assert "cadence-voice.js" in await (await http.get("/")).text()
+    assert not agent.loaded
+    assert edges.voices[0].closed
+
+
+async def test_embedded_app_still_loads_before_accepting_requests(edges: Edges) -> None:
+    agent = VoiceAgent.local(voice_en.COPY)
+    async with TestClient(TestServer(agent.app())) as http:
+        assert agent.loaded
+        assert (await http.get("/health")).status == 200
+    assert not agent.loaded

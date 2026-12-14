@@ -18,6 +18,8 @@ from .room import (
     STOP_REQUEST,
 )
 
+PREPARING = "Ses ve dil modelleri hazırlanıyor. İlk açılışta indirme gerekebilir."
+LOAD_FAILED = "Sunucuya ulaşılamıyor. Terminali kontrol edip sayfayı yenile."
 TTS_WARMUP = "Merhaba."
 
 LIVE_PERSONA = """\

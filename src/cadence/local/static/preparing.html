@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="{{language}}">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cadence</title>
+<style>
+  body { font: 16px system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  progress { accent-color: #187653; width: min(100%, 20rem); }
+</style>
+<h1>Cadence</h1>
+<p role="status" id="message">{{preparing}}</p>
+<progress aria-labelledby="message"></progress>
+<template id="failure">{{failed}}</template>
+<script>
+async function checkReady() {
+  try {
+    const response = await fetch("./health", {cache: "no-store"});
+    if (response.ok) return location.reload();
+    if (response.status === 503) return setTimeout(checkReady, 250);
+  } catch (error) {
+    console.error(error);
+  }
+  document.querySelector("progress").remove();
+  document.querySelector("#message").replaceChildren(document.querySelector("#failure").content);
+}
+checkReady();
+</script>
+</html>
