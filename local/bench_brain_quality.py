@@ -25,9 +25,10 @@ DIALOGUE = [
 
 async def run(name: str) -> None:
     if name == "mlx":
-        from cadence.local.mlx_brain import MlxBrain
+        from cadence.local.mlx_brain import MlxBrain, MlxEngine
+        from cadence.locales.voice_tr import LOCAL
 
-        brain = MlxBrain()
+        brain = MlxBrain(MlxEngine(), copy=LOCAL)
     else:
         from cadence.local.cloud_brain import LiveKitBrain
 

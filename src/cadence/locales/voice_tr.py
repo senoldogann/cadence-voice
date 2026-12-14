@@ -6,7 +6,8 @@ here so that no product phrase sits outside ``locales/`` (REVIEW.md rule 2).
 
 from __future__ import annotations
 
-from .live import Listening, LiveCopy
+from .duration_tr import duration_answer
+from .live import Listening, LiveCopy, LocalCopy
 from .room import PHYSICAL_REQUEST
 
 LIVE_PERSONA = """\
@@ -181,3 +182,10 @@ Sözün kesilirse önce yeni isteği dinle. Konu değiştiyse eski cevabı tamam
 Duyduğun söz anlaşılmadıysa kısaca sor. Deneyim uydurma. Bilmediğini açıkça söyle.
 Güncel bilgilere, dosyalara veya fiziksel nesnelere erişimin yok. Yapmadığın bir işi yaptığını söyleme.
 Sesli okunacak şekilde yaz. Sayıları yazıyla söyle. Liste, emoji ve biçimlendirme kullanma."""
+
+LOCAL = LocalCopy(
+    persona=LOCAL_PERSONA,
+    warmup=LOCAL_WARMUP,
+    note="(Not: {notes})",
+    exact_answer=duration_answer,
+)

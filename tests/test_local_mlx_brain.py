@@ -1,10 +1,16 @@
 """The MLX brain's cache bookkeeping, with a fake engine: no model, no GPU."""
 
 import asyncio
+import dataclasses
 import threading
 from collections.abc import Iterator
+from typing import cast
 
-from cadence.local.mlx_brain import FAST_BATCH_TOKENS, MlxBrain
+import pytest
+
+from cadence.local.mlx_brain import FAST_BATCH_TOKENS, MlxBrain, MlxEngine, MlxRuntime
+from cadence.locales.live import LocalCopy
+from cadence.locales.voice_tr import LOCAL
 
 
 class FakeEngine:
@@ -57,7 +63,7 @@ async def collect(brain: MlxBrain, text: str, notes: list[str] | None = None) ->
 
 
 async def test_a_turn_streams_pieces_the_first_with_at_least_three_words() -> None:
-    brain = MlxBrain(FakeEngine(["Tabii, bence haklısın. Başka bir şey var mı?"]))
+    brain = MlxBrain(FakeEngine(["Tabii, bence haklısın. Başka bir şey var mı?"]), copy=LOCAL)
     pieces = await collect(brain, "Bence haklıydım")
     assert pieces == ["Tabii, bence haklısın.", "Başka bir şey var mı?"]
     await brain.aclose()
@@ -65,7 +71,7 @@ async def test_a_turn_streams_pieces_the_first_with_at_least_three_words() -> No
 
 async def test_the_second_turn_reads_only_what_is_new() -> None:
     engine = FakeEngine(["Tabii, evet.", "Güzel, devam et."])
-    brain = MlxBrain(engine)
+    brain = MlxBrain(engine, copy=LOCAL)
     await brain.warm_up()
     await collect(brain, "merhaba")
     await collect(brain, "nasılsın bugün")
@@ -77,7 +83,7 @@ async def test_the_second_turn_reads_only_what_is_new() -> None:
 
 async def test_warm_up_loads_once_and_leaves_no_history_behind() -> None:
     engine = FakeEngine(["Merhaba."])
-    brain = MlxBrain(engine)
+    brain = MlxBrain(engine, copy=LOCAL)
     await brain.warm_up()
     await brain.warm_up()
     assert engine.loaded == 1
@@ -87,7 +93,7 @@ async def test_warm_up_loads_once_and_leaves_no_history_behind() -> None:
 
 async def test_an_answer_cut_short_is_remembered_only_as_far_as_it_was_given_out() -> None:
     engine = FakeEngine(["Tabii, ilk kısım. İkinci kısım burada devam ediyor.", "Peki, tamam."])
-    brain = MlxBrain(engine)
+    brain = MlxBrain(engine, copy=LOCAL)
     stream = brain.reply("anlat", [])
     first = await anext(stream)
     await stream.aclose()  # the user cut in after the first piece
@@ -101,7 +107,7 @@ async def test_an_answer_cut_short_is_remembered_only_as_far_as_it_was_given_out
 
 async def test_a_note_goes_to_the_model_with_the_turn() -> None:
     engine = FakeEngine(["Tamam."])
-    brain = MlxBrain(engine)
+    brain = MlxBrain(engine, copy=LOCAL)
     await collect(brain, "devam", ["Önceki cevap yarıda kesildi."])
     assert "Önceki cevap yarıda kesildi." in brain._history[-2]["content"]
     await brain.aclose()
@@ -109,7 +115,7 @@ async def test_a_note_goes_to_the_model_with_the_turn() -> None:
 
 async def test_a_cache_that_cannot_be_cut_starts_over_without_breaking_the_turn() -> None:
     engine = FakeEngine(["Tabii, bir.", "Peki, iki.", "Güzel, üç."], trimmable=False)
-    brain = MlxBrain(engine)
+    brain = MlxBrain(engine, copy=LOCAL)
     for text in ("bir", "iki", "üç"):
         assert await collect(brain, text)
     await brain.aclose()
@@ -117,7 +123,12 @@ async def test_a_cache_that_cannot_be_cut_starts_over_without_breaking_the_turn(
 
 async def test_the_oldest_exchanges_are_dropped_when_the_conversation_gets_too_long() -> None:
     engine = FakeEngine([f"Tabii, cevap {i}." for i in range(30)])
-    brain = MlxBrain(engine, persona="Kısa.", max_context_tokens=300, keep_tokens=100)
+    brain = MlxBrain(
+        engine,
+        copy=dataclasses.replace(LOCAL, persona="Kısa."),
+        max_context_tokens=300,
+        keep_tokens=100,
+    )
     sizes = []
     for i in range(30):
         await collect(brain, f"soru {i} " + "kelime " * 5)
@@ -130,7 +141,7 @@ async def test_the_oldest_exchanges_are_dropped_when_the_conversation_gets_too_l
 
 async def test_a_reply_before_any_warm_up_loads_the_model_itself() -> None:
     engine = FakeEngine(["Tabii, buyur."])
-    brain = MlxBrain(engine)
+    brain = MlxBrain(engine, copy=LOCAL)
     assert await collect(brain, "merhaba")
     assert engine.loaded == 1
     await brain.aclose()
@@ -139,7 +150,11 @@ async def test_a_reply_before_any_warm_up_loads_the_model_itself() -> None:
 async def test_a_long_conversation_is_cut_back_and_re_read_between_turns() -> None:
     engine = FakeEngine([f"Tabii, cevap {i}." for i in range(40)])
     brain = MlxBrain(
-        engine, persona="Kısa.", max_context_tokens=400, keep_tokens=100, idle_compact_tokens=250
+        engine,
+        copy=dataclasses.replace(LOCAL, persona="Kısa."),
+        max_context_tokens=400,
+        keep_tokens=100,
+        idle_compact_tokens=250,
     )
     await brain.warm_up()
     fed_after_compaction = []
@@ -155,7 +170,7 @@ async def test_a_long_conversation_is_cut_back_and_re_read_between_turns() -> No
 
 async def test_a_discarded_draft_is_never_added_to_conversation_history() -> None:
     engine = FakeEngine(["A draft.", "A real reply."])
-    brain = MlxBrain(engine)
+    brain = MlxBrain(engine, copy=LOCAL)
     draft = brain.reply_when_ready("A partial question", [], asyncio.Event())
     pending = asyncio.create_task(anext(draft))
     try:
@@ -172,7 +187,7 @@ async def test_a_discarded_draft_is_never_added_to_conversation_history() -> Non
 
 async def test_exact_durations_keep_context_and_leave_other_questions_to_the_model() -> None:
     engine = FakeEngine(["A normal reply."])
-    brain = MlxBrain(engine)
+    brain = MlxBrain(engine, copy=LOCAL)
     try:
         assert await collect(brain, "Hayır, masalı bırak. 1 saat kaç dakikadır?") == [
             "Altmış dakika."
@@ -189,9 +204,38 @@ async def test_exact_durations_keep_context_and_leave_other_questions_to_the_mod
         await brain.aclose()
 
 
+async def test_a_copy_of_your_own_is_spoken_with_and_has_no_turkish_shortcuts() -> None:
+    engine = FakeEngine(["Hi.", "Sixty minutes."])  # the first is read at the warm-up
+    copy = LocalCopy(
+        persona="You are Aria.", warmup="Hello", note="(Note: {notes})", exact_answer=None
+    )
+    brain = MlxBrain(engine, copy=copy)
+    try:
+        await brain.warm_up()
+        assert await collect(brain, "1 saat kaç dakikadır", ["Be brief."]) == ["Sixty minutes."]
+        assert brain._messages("x")[0] == {"role": "system", "content": "You are Aria."}
+        assert brain._history[-2]["content"] == "1 saat kaç dakikadır\n\n(Note: Be brief.)"
+    finally:
+        await brain.aclose()
+
+
+def test_a_brain_on_a_shared_runtime_cannot_speak_with_another_persona() -> None:
+    runtime = MlxRuntime(cast(MlxEngine, FakeEngine([])), LOCAL)
+    try:
+        with pytest.raises(ValueError, match="runtime's LocalCopy"):
+            MlxBrain(runtime, copy=dataclasses.replace(LOCAL, persona="Kısa."))
+    finally:
+        runtime.close()
+
+
+def test_a_local_copy_keeps_its_notes_placeholder() -> None:
+    with pytest.raises(ValueError, match="notes"):
+        dataclasses.replace(LOCAL, note="(Not)")
+
+
 async def test_a_revised_prefix_is_trimmed_without_becoming_a_turn() -> None:
     engine = FakeEngine(["Discarded.", "The actual answer."])
-    brain = MlxBrain(engine)
+    brain = MlxBrain(engine, copy=LOCAL)
     try:
         brain.prime("Please tell me about Monday")
         brain.prime("Please tell me about Wednesday")
@@ -208,7 +252,7 @@ async def test_a_revised_prefix_is_trimmed_without_becoming_a_turn() -> None:
 
 async def test_keeping_warm_runs_the_model_and_leaves_the_conversation_as_it_was() -> None:
     engine = FakeEngine(["Merhaba.", "Evet.", "Tabii, buyur."])
-    brain = MlxBrain(engine)
+    brain = MlxBrain(engine, copy=LOCAL)
     try:
         await brain.keep_warm()  # nothing has been read yet: there is nothing to keep
         assert engine.loaded == 0
@@ -224,7 +268,7 @@ async def test_keeping_warm_runs_the_model_and_leaves_the_conversation_as_it_was
 
 async def test_keeping_warm_stays_out_of_a_turn() -> None:
     engine = FakeEngine(["Merhaba.", "Tabii, bir. İki."])
-    brain = MlxBrain(engine)
+    brain = MlxBrain(engine, copy=LOCAL)
     try:
         await brain.warm_up()
         stream = brain.reply("merhaba", [])
@@ -246,7 +290,7 @@ class TerseEngine(FakeEngine):
 
 async def test_a_short_rest_after_an_early_prefix_is_read_as_a_wider_batch() -> None:
     engine = TerseEngine(["x", "Tamam, dinlen.", "x", "Tabii, olur."])
-    brain = MlxBrain(engine)
+    brain = MlxBrain(engine, copy=LOCAL)
     try:
         brain.prime("Bugün çok")
         await collect(brain, "Bugün çok yoruldum")  # ten tokens are left: the slow size
@@ -261,7 +305,7 @@ async def test_a_short_rest_after_an_early_prefix_is_read_as_a_wider_batch() -> 
 
 async def test_an_interrupted_reply_drops_unheard_words_from_the_next_prompt() -> None:
     engine = FakeEngine(["İlk cümle bu. İkincisi henüz duyulmadı.", "Dinliyorum."])
-    brain = MlxBrain(engine)
+    brain = MlxBrain(engine, copy=LOCAL)
     try:
         await collect(brain, "Bir örnek ver.")
         await brain.keep_heard("İlk cümle")

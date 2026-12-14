@@ -13,13 +13,14 @@ sys.path.insert(0, str(Path(__file__).parent))
 from bench_loop_e2e import SENTENCES
 
 from cadence.local.brains import OllamaBrain
-from cadence.local.mlx_brain import MlxBrain
+from cadence.local.mlx_brain import MlxBrain, MlxEngine
+from cadence.locales.voice_tr import LOCAL
 
 
 async def main() -> None:
     model = sys.argv[1] if len(sys.argv) > 1 else "gemma3:4b"
     rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 2
-    brain = MlxBrain() if model == "mlx" else OllamaBrain(model)
+    brain = MlxBrain(MlxEngine(), copy=LOCAL) if model == "mlx" else OllamaBrain(model)
     await brain.warm_up()
     firsts: list[float] = []
     for _ in range(rounds):

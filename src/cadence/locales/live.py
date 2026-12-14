@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import functools
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -164,6 +164,33 @@ def _python_pattern(javascript: str) -> re.Pattern[str]:
     """The client's JavaScript pattern for Python's ``re``: ``\\p{L}`` (a letter) has no
     equivalent there, ``[^\\W\\d_]`` is the same set."""
     return re.compile(javascript.replace("\\p{L}", "[^\\W\\d_]"))
+
+
+@dataclass(frozen=True, slots=True)
+class LocalCopy:
+    """What the small model on the device (``cadence.local.mlx_brain``) is told, per language.
+
+    A 4B model needs a much shorter persona than Gemini Live's ``LiveCopy.persona``, and it must
+    stay below the brain's idle compaction threshold with room for recent exchanges.
+    """
+
+    persona: str  # the system prompt, read once into the model's cache
+    warmup: str  # a first user line read at startup, so the first real turn is not the slowest
+    note: str  # wraps notes to the model that are not to be spoken; ``{notes}`` is replaced
+    # Answers that need no model (Turkish duration arithmetic): the text, or ``None``.
+    exact_answer: Callable[[str], str | None] | None
+
+    def with_notes(self, user_text: str, notes: Sequence[str]) -> str:
+        """The user's turn as the model reads it, with the notes after it."""
+        if not notes:
+            return user_text
+        return f"{user_text}\n\n{self.note.format(notes=' '.join(notes))}"
+
+    def __post_init__(self) -> None:
+        if "{notes}" not in self.note:
+            raise ValueError("LocalCopy.note must contain {notes}")
+        if not self.persona.strip() or not self.warmup.strip():
+            raise ValueError("LocalCopy.persona and LocalCopy.warmup must not be empty")
 
 
 NO_LISTENING_RULES = Listening(
