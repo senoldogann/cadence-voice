@@ -50,7 +50,7 @@ from .clips import ClipBank, scale_pcm
 from .engines import SpeechToText, TextToSpeech, Transcript
 from .mlx_brain import MlxBrain
 from .session import DictatedSession, Interruption, SendBytes, SendText, Session
-from .turn_end import Judge, TurnTaker
+from .turn_end import THRESHOLD, Judge, TurnTaker
 from .vad import WINDOW_SAMPLES, SpeechDetector, VadEvent
 
 log = logging.getLogger("cadence.local")
@@ -60,6 +60,7 @@ _FINALS_TIMEOUT_S = 0.3  # how long to wait for dictation after the turn ended
 _AFTER_BACKCHANNEL_S = 1.0  # no opener this soon after a "hı hı"
 _KEEP_WARM_S = 2.0  # how often an idle conversation runs its engines once
 _PUT_AWAY_S = 0.5  # a round this slow (0.25 s is usual) had to fetch an engine back
+_FINISHED_HOLD_S = 0.6  # quiet after which a held pause whose words end a sentence is over
 _BYTES_PER_MIC_SECOND = protocol.MIC_RATE * 2
 
 
@@ -164,6 +165,8 @@ class Conversation:
         self._overlap_at = 0.0
         self._pause_at = 0.0
         self._draft_allowed = False  # the pause sounds complete enough to draft
+        self._floor_open = False  # Smart Turn wants more quiet, but the answer may start anyway
+        self._pause_probability: float | None = None  # Smart Turn's call on this pause
         self._turn = _Turn()
         self._preroll: deque[bytes] = deque()
         self._preroll_bytes = 0
@@ -319,10 +322,12 @@ class Conversation:
             if self._turn_taker is not None:
                 self._turn_taker.start(list(self._preroll))
             self._draft_allowed = False
+            self._floor_open = False
             self._early = False
             await self._on_speech_start(now)
         elif event.kind == "resume":
             self._draft_allowed = False
+            self._floor_open = False
             self._early = False
             await self._take_back_reply()
             await self._open_utterance()
@@ -346,6 +351,7 @@ class Conversation:
                     await self._speculate(self._turn.text())
         elif event.kind == "end":
             self._draft_allowed = False
+            self._floor_open = False
             await self._close_utterance()
             if not self._session.held:
                 self._coordinator.handle(UserSpeechEnded(t=now))
@@ -359,13 +365,27 @@ class Conversation:
     async def _can_prepare_reply(self) -> bool:
         """An unfinished intonation keeps the floor, even when a question word came early."""
         if self._turn_taker is None or self._session.held:
+            self._floor_open = False
             return True
         probability = await asyncio.to_thread(self._turn_taker.judge)
         if self._coordinator.stay_silent(self._pause_at, self._turn.text()):
+            self._floor_open = False
             return True  # Leave a clear aside separate from the next request.
         if probability < 0.8:
+            # The pause does not clearly end the turn: keep it open for 1.2 s. When the pause
+            # already sounds like a finished line, or the words end a sentence, the answer may
+            # be thought up in the wait: nothing is played before the commit.
+            self._floor_open = True
+            self._pause_probability = probability
             self._detector.time_current_pause(1.2)
+            # Dictation may already have the final words (it often does before this judgement),
+            # in which case the shortened pause is set here rather than in ``_take``.
+            if self._ends_a_sentence(self._turn.text()):
+                self._detector.time_current_pause(_FINISHED_HOLD_S)
+            log.debug("pause judged p=%.2f", probability)
             return False
+        self._floor_open = False
+        self._pause_probability = None
         if probability >= 0.95:
             self._detector.time_current_pause(0.32)
         return True
@@ -445,13 +465,37 @@ class Conversation:
             and self._coordinator.stay_silent(self._pause_at, turn.text())
         ):
             self._detector.restore_pause_timing()
+        if self._floor_open and self._ends_a_sentence(turn.text()):
+            # The words end a sentence even though the intonation was not sure: 600 ms of quiet
+            # is enough, and the answer is already being thought up. The acoustic score alone is
+            # not enough here (a comma reached 0.78 on a mid-sentence pause): only the words.
+            self._detector.time_current_pause(_FINISHED_HOLD_S)
         if self._speculative and self._quiet_since_pause():
             # The text is complete about 50 ms before the detector calls the turn over: the brain
             # starts now. If the user goes on, the reply is taken back in ``_take_back_reply``.
             asyncio.get_running_loop().create_task(self._speculate(turn.text()))
 
     def _quiet_since_pause(self) -> bool:
-        return not self._utterance_open and self._draft_allowed
+        """A pause without voice: drafting is allowed while the turn is held open too."""
+        if self._utterance_open:
+            return False
+        return self._draft_allowed or (self._floor_open and self._looks_finished(self._turn.text()))
+
+    def _ends_a_sentence(self, text: str) -> bool:
+        """The dictation put a full stop, a question mark or an exclamation at the end."""
+        return text.rstrip().endswith(("?", ".", "!"))
+
+    def _looks_finished(self, text: str) -> bool:
+        """The pause was judged complete, or the words already end a sentence.
+
+        Smart Turn can call a finished line unfinished (a synthesized voice with a pause before
+        the last clause scores 0.02 at the end; measured 2026-12-14). The dictation's own
+        sentence punctuation is then the second voice, and it only lets the brain start early:
+        the turn stays open for the full quiet either way.
+        """
+        if self._pause_probability is not None and self._pause_probability >= THRESHOLD:
+            return True
+        return self._ends_a_sentence(text)
 
     async def _prepare_draft(self, text: str) -> None:
         """Only in-process inference may start on a partial question at the first pause."""
@@ -464,7 +508,7 @@ class Conversation:
             await self._draft_reply(text)
 
     async def _speculate(self, text: str) -> None:
-        if not self._draft_allowed or self._utterance_open or text != self._turn.text():
+        if not self._quiet_since_pause() or text != self._turn.text():
             return  # the user went on, or newer text has come in
         if (
             self._session.held
@@ -472,7 +516,10 @@ class Conversation:
             or self._coordinator.stay_silent(self._clock(), text)
         ):
             return
-        await self._draft_reply(text)
+        if self._draft_allowed:
+            await self._draft_reply(text)
+        else:
+            await self._draft_held_reply(text)
         if (
             self._turn_taker is None
             and len(text.split()) >= 3
@@ -583,6 +630,8 @@ class Conversation:
 
     def _reset_turn(self) -> None:
         self._turn = _Turn()
+        self._floor_open = False
+        self._pause_probability = None
 
     # --- what the core decided ---------------------------------------------------------------
 
@@ -644,12 +693,26 @@ class Conversation:
         hint = self._coordinator.preview_pace_hint(deadline, text)
         if hint is None:
             hint = self._pace_hint
+        log.debug("draft text=%r hint=%r deadline=%.3f", text, hint, deadline)
+        await self._ensure_reply(text, [hint] if hint else [])
+
+    async def _draft_held_reply(self, text: str) -> None:
+        """A pause held open by Smart Turn: no pace is measured at the commit, the hint stands.
+
+        ``_draft_reply`` projects the hint at the detector's deadline. With a held pause that
+        deadline is 1.2 s away and the projection reads the quiet as speech, so it invents a
+        pace change the commit never announces, and the draft is thrown away at the commit.
+        Keeping the current hint lets the commit reuse it.
+        """
+        hint = self._pace_hint
         await self._ensure_reply(text, [hint] if hint else [])
 
     async def _ensure_reply(self, text: str, notes: list[str]) -> None:
         """Reuse only an exact match, including any new instructions at commit."""
         if self._started == (text, tuple(notes)):
+            log.debug("reply reused text=%r", text)
             return
+        log.debug("reply restarted text=%r notes=%r was=%r", text, notes, self._started)
         self._started = (text, tuple(notes))
         self._reply_text = text
         self._coordinator.handle(AgentStateChanged(t=self._clock(), state="thinking"))
