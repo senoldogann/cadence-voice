@@ -1,13 +1,15 @@
 """One spoken conversation over one connection: hears, speaks, and gives way when interrupted.
 
-The session owns the three things that have to be fast and exact:
+The session owns the four things that have to be fast and exact:
 
 * **what is being said right now.** Speech is sent faster than it plays, so the session tracks
   when the client's speaker is expected to finish (``playing``), not when the synthesis ended;
 * **giving way.** A plain session stops on confirmed speech. A dictated session holds the
   queue until the transcript determines whether to resume it or discard it.
 * **what the user heard.** On an interruption it keeps how many seconds of the speech were
-  played and which words that is, so the conversation can say where it was cut.
+  played and which words that is, so the conversation can say where it was cut;
+* **where the speech ends.** Digital silence from the synthesizer is a pause between pieces. It
+  is sent only when sound follows it, so the agent stops being audible with its last word.
 
 Judgment (when to say "hı hı", when to take the floor) stays in the pure Cadence core; this
 module only connects audio, the detector and the engines.
@@ -249,17 +251,30 @@ class Session:
 
     async def _speak(self, speech_id: int, pieces: AsyncIterator[str]) -> None:
         started = False
+        pause = b""  # digital silence, held back until sound follows it
         try:
             async for text in pieces:
                 piece_s = 0.0
                 await self._playback_ready.wait()
                 async for chunk in self._synth.synthesize(text):
                     await self._playback_ready.wait()
+                    if not chunk.strip(b"\0"):
+                        pause += chunk
+                        continue
                     if not started:
                         # A draft can disappear without ever reaching the speaker.
                         await self._send_text(protocol.state("speaking"))
                         await self._send_text(protocol.speech("start", speech_id))
                         started = True
+                    elif pause:
+                        pause_s = len(pause) / _BYTES_PER_SECOND
+                        self._chunks.append((self._enqueue_time(pause_s), pause_s))
+                        if piece_s:
+                            piece_s += pause_s  # inside this piece
+                        else:
+                            self._pieces.append(("", pause_s))  # between two pieces: no words
+                        await self._send_bytes(pause)
+                    pause = b""
                     seconds = len(chunk) / _BYTES_PER_SECOND
                     self._chunks.append((self._enqueue_time(seconds), seconds))
                     piece_s += seconds

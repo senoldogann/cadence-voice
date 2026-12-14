@@ -44,7 +44,9 @@ class TextToSpeech(Protocol):
     """Speech for one piece of text, as 24 kHz mono s16le chunks in playing order."""
 
     def synthesize(self, text: str) -> AsyncIterator[bytes]:
-        """Yield audio as soon as it exists. Cancelling the consumer cancels the synthesis."""
+        """Yield audio as soon as it exists. Cancelling the consumer cancels the synthesis.
+
+        A chunk of digital silence is a pause: the session plays it only when sound follows."""
         ...
 
 

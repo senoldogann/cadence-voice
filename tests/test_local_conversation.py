@@ -17,7 +17,7 @@ from cadence.local.engines import Transcript
 from cadence.local.vad import WINDOW_SAMPLES, SpeechDetector
 from cadence.settings import Settings
 
-CHUNK = bytes(int(protocol.SPEAKER_RATE * 2 * 0.1))  # 100 ms of speech
+CHUNK = b"\x01\x00" * int(protocol.SPEAKER_RATE * 0.1)  # 100 ms of speech
 SPEECH, QUIET = 0.9, 0.0
 WINDOW = np.zeros(WINDOW_SAMPLES, dtype=np.int16).tobytes()
 
