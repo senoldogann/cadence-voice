@@ -12,9 +12,10 @@ import pytest
 from cadence.local import conversation as conversation_module
 from cadence.local import protocol
 from cadence.local.clips import ClipBank, trim_marker
-from cadence.local.conversation import Conversation, marker_phrases
+from cadence.local.conversation import Conversation, local_locale, marker_phrases
 from cadence.local.engines import Transcript
 from cadence.local.vad import WINDOW_SAMPLES, SpeechDetector
+from cadence.locales import voice_tr
 from cadence.settings import Settings
 
 CHUNK = b"\x01\x00" * int(protocol.SPEAKER_RATE * 0.1)  # 100 ms of speech
@@ -236,7 +237,7 @@ async def test_the_opener_plays_at_the_end_of_the_turn_before_the_answer_exists(
     brain = FakeBrain("Güneşli.", delay=0.3)  # a slow answer
     conversation, wire, _ = build(stt, brain, [SPEECH] * 8 + [QUIET] * 14)
     await conversation.start()
-    for phrase in marker_phrases():
+    for phrase in marker_phrases(local_locale("tr-TR", voice_tr.LOCAL)):
         conversation._clips.add(phrase, CHUNK[: len(CHUNK) // 2])
     conversation.coordinator.backchannel_audio_ready = True
     await feed(conversation, 22)
@@ -444,7 +445,7 @@ async def test_an_oversized_opener_cannot_queue_ahead_of_the_answer() -> None:
     )
     await conversation.start()
     try:
-        for phrase in marker_phrases():
+        for phrase in marker_phrases(local_locale("tr-TR", voice_tr.LOCAL)):
             conversation._clips.add(phrase, CHUNK * 10)
         await feed(conversation, 22)
         await until(lambda: wire.count("speech") == 2)

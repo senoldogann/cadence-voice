@@ -6,7 +6,16 @@ It ships with **Turkish** as the flagship language and **English**, and a langua
 
 ## Talk locally on an Apple silicon Mac
 
-From this checkout, run `make voice` on macOS with Turkish dictation and the Swift compiler available. The first run downloads Gemma, Pocket TTS Turkish and Smart Turn v3.2 (8.7 MB for Smart Turn). Speech recognition, replies and speech synthesis run on the Mac without an API key.
+From this checkout, run `make voice` (Turkish) or `uv run --extra local python -m cadence.local --lang en --open` (English) on macOS with dictation and the Swift compiler available. The first run downloads gemma3 4B (3.4 GB), Pocket TTS and Smart Turn v3.2 (8.7 MB). Speech recognition, replies and speech synthesis run on the Mac without an API key. In your own project it is one line:
+
+```python
+from cadence import VoiceAgent  # pip install "cadence-voice[local]"
+from cadence.locales import voice_en  # or voice_tr, or a LiveCopy of your own
+
+VoiceAgent.local(voice_en.COPY).run(port=8780)  # or .mount(your_aiohttp_app, "/voice")
+```
+
+The English local voice has been measured once and not yet tried in a conversation with a real microphone; the Turkish one is what the notes below describe.
 
 Try pausing for a second in the middle of a sentence. Dot listens to the intonation before taking the turn. During an answer, try a short “evet”, then “dur”. The first lets the speaker continue and the second discards the queued answer. “Bir saniye bekle” holds the answer where it is: you can talk to someone else, and “tamam, devam et” picks it up from the same word, while a new request replaces it. After a clear request to someone in the room, short follow-ups such as “evet, onu da” can pass without a reply for up to eight seconds. Say “Dot” to address the assistant again. This uses the transcript and can miss ambiguous speech. See [the local evaluation](docs/EVALUATION.md#local-turkish-overlap).
 

@@ -92,6 +92,8 @@ def _load_english(threads: int | None) -> _EnglishModel:  # pragma: no cover - n
         import torch
 
         torch.set_num_threads(threads)
+    # pocket-tts logs every piece at INFO (timers, speed); the session log keeps the turns readable
+    logging.getLogger("pocket_tts").setLevel(logging.WARNING)
     model: _EnglishModel = TTSModel.load_model(language="english")
     return model
 

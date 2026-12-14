@@ -1,9 +1,11 @@
-"""``python -m cadence.local``: talk to Dot by voice, everything on this Mac.
+"""``python -m cadence.local``: talk by voice, in Turkish or English, everything on this Mac.
 
-    python -m cadence.local --open        # the whole loop; opens the page in your browser
+    python -m cadence.local --open             # Turkish; opens the page in your browser
+    python -m cadence.local --lang en --open   # English
 
 The loop: microphone -> Silero speech detector -> Apple on-device dictation -> Cadence core ->
-an on-device model (MLX by default) -> Pocket TTS Turkish -> speaker.
+an on-device model (MLX by default) -> Pocket TTS -> speaker. The default stack is
+``VoiceAgent.local(copy)`` (``cadence.local.agent``); the other options mix in other engines.
 No key and no cloud service is needed. The test modes (``--stt none --tts tone``) keep the
 transport and the interruption path measurable without any engine.
 """
@@ -15,14 +17,15 @@ import errno
 import logging
 import socket
 import webbrowser
-from collections.abc import AsyncIterator
 
 from aiohttp import web
 
-from ..locales import voice_tr
+from ..locales import voice_en, voice_tr
+from ..locales.live import LiveCopy
+from .agent import SharedVoice
 from .brains import Brain, DotBrain, OllamaBrain, RoutedBrain
 from .clips import ClipBank
-from .conversation import Conversation, marker_phrases
+from .conversation import Conversation, local_locale, marker_phrases
 from .engines import SpeechToText, TextToSpeech
 from .mlx_brain import DEFAULT_REPO, MlxBrain, MlxEngine, MlxRuntime
 from .server import build_app, default_detector
@@ -30,20 +33,8 @@ from .session import Session
 from .testing import ToneSynth
 from .turn_end import SmartTurn, fetch_model
 
-
-class SharedVoice:
-    """Lend synthesis to a connection. Only the server warms and closes the shared engine."""
-
-    def __init__(self, engine: TextToSpeech) -> None:
-        self._engine = engine
-
-    def synthesize(self, text: str) -> AsyncIterator[bytes]:
-        return self._engine.synthesize(text)
-
-    async def keep_warm(self) -> None:
-        keep = getattr(self._engine, "keep_warm", None)
-        if keep is not None:
-            await keep()
+#: The copies ``--lang`` picks from.
+COPIES: dict[str, LiveCopy] = {"tr": voice_tr.COPY, "en": voice_en.COPY}
 
 
 def build_tts(name: str, voice: str) -> TextToSpeech:
@@ -116,7 +107,34 @@ def serve(app: web.Application, port: int) -> None:
         raise
 
 
+def run_local(
+    copy: LiveCopy,
+    port: int,
+    model: str | None,
+    voice: str | None,
+    open_page: bool,
+    test_controls: bool,
+) -> None:
+    """The default stack, as ``VoiceAgent.local(copy)`` serves it."""
+    from ..voice import VoiceAgent
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    agent = VoiceAgent.local(copy, model=model, voice=voice)
+    app = agent.app(test_controls=test_controls)
+    url = f"http://127.0.0.1:{port}"
+
+    async def announce(_: web.Application) -> None:
+        print(f"Voice ({copy.language_code}) is on {url}. Ctrl+C stops it.", flush=True)
+        if open_page:
+            webbrowser.open(url)
+
+    app.on_startup.append(announce)  # after the agent's load
+    print("Loading the voice and the model (the first start downloads about 3 GB)...", flush=True)
+    serve(app, port)
+
+
 def run_gemini(
+    copy: LiveCopy,
     port: int,
     voice: str | None,
     open_page: bool,
@@ -144,8 +162,8 @@ def run_gemini(
     work: WorkHandler | None = dot.work if dot else None
     demo_on = demo and work is None
     if demo_on:
-        work = demo_work(voice_tr.COPY)
-    agent = VoiceAgent(voice_tr.COPY, work=work, voice=voice, addressee_judge=addressee_judge)
+        work = demo_work(copy)
+    agent = VoiceAgent(copy, work=work, voice=voice, addressee_judge=addressee_judge)
     app = agent.app(test_controls=test_controls)
     url = f"http://127.0.0.1:{port}"
 
@@ -172,13 +190,20 @@ def run_gemini(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--port", type=int, default=8780)
+    parser.add_argument(
+        "--lang",
+        choices=sorted(COPIES),
+        default="tr",
+        help="the language of the conversation (English needs the default local stack or --gemini)",
+    )
     parser.add_argument("--open", action="store_true", help="open the voice page in the browser")
     parser.add_argument("--stt", choices=["apple", "none"], default="apple")
     parser.add_argument("--tts", choices=["pocket", "cartesia", "apple", "tone"], default="pocket")
     parser.add_argument(
         "--voice",
-        default="female_1",
-        help="Pocket: female_1..3, male_1..3; Cartesia: leyla (female), taylan (male)",
+        default=None,
+        help="Pocket Turkish: female_1..3, male_1..3 (female_1); Pocket English: alba or another "
+        "pocket-tts voice name or URL (alba); Cartesia: leyla (female), taylan (male)",
     )
     parser.add_argument(
         "--brain",
@@ -227,8 +252,13 @@ def main() -> None:
     )
     args = parser.parse_args()
     check_port(args.port)
+    copy = COPIES[args.lang]
+    if args.gemini and args.brain != "front" and args.lang != "tr":
+        # Dot's voice note is Turkish and one Dot thread is shared by every connection
+        raise SystemExit("work through Dot (--brain routed or dot) speaks Turkish only for now")
     if args.gemini:
         run_gemini(
+            copy,
             args.port,
             args.gemini_voice,
             args.open,
@@ -240,9 +270,14 @@ def main() -> None:
         return
     if args.cloud:
         args.front, args.tts = "livekit", "cartesia"
+    if (args.stt, args.tts, args.brain, args.front) == ("apple", "pocket", "front", "mlx"):
+        run_local(copy, args.port, args.model, args.voice, args.open, args.test_controls)
+        return
+    if args.lang != "tr":
+        raise SystemExit("--lang en runs on the default local stack or with --gemini")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 
-    tts = build_tts(args.tts, args.voice)
+    tts = build_tts(args.tts, args.voice or "female_1")
     clips = ClipBank()
     runtime = (
         MlxRuntime(MlxEngine(args.model or DEFAULT_REPO), voice_tr.LOCAL)
@@ -281,7 +316,9 @@ def main() -> None:
         if warm is not None:
             print("Loading the voice (the first time takes about half a minute)...", flush=True)
             await warm()
-        await clips.prepare(tts, marker_phrases())
+        await clips.prepare(
+            tts, marker_phrases(local_locale(voice_tr.COPY.language_code, voice_tr.LOCAL))
+        )
         if runtime is not None:
             await runtime.start()
         print(

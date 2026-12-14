@@ -1,12 +1,16 @@
 """English copy of the speech-to-speech front: a neutral starting point for other projects.
 
 Dot's own Turkish copy is ``voice_tr.COPY``. Replace ``persona`` and the tool's name and
-description with your product's (``dataclasses.replace(voice_en.COPY, persona=...)``).
+description with your product's (``dataclasses.replace(voice_en.COPY, persona=...)``). Those
+are what Gemini Live is told. The local engine (``VoiceAgent.local``) is told ``local`` instead,
+a shorter persona for a small model: replace it too
+(``local=dataclasses.replace(voice_en.LOCAL, persona=...)``), or the local engine keeps
+speaking as the neutral assistant below.
 """
 
 from __future__ import annotations
 
-from .live import Listening, LiveCopy
+from .live import Listening, LiveCopy, LocalCopy
 
 TTS_WARMUP = "Hello."
 
@@ -76,6 +80,27 @@ conversation) is for the assistant. When unsure, answer "assistant".
 
 Reply with JSON: {"to": "assistant"} or {"to": "other"}."""
 
+# What the small model on the device is told (``VoiceAgent.local``): short, below the brain's
+# idle compaction threshold with room for recent exchanges.
+LOCAL_PERSONA = """\
+You are a voice assistant who speaks English. Talk naturally and warmly, like a person, not a manual.
+Give the actual answer first. For a simple question one short sentence is enough. Open up only when asked.
+Keep a reply to one to three short sentences. For advice give one or two concrete tips, not a plan.
+Do not start every reply the same way. Do not answer with a question. Notice feelings before advice.
+If you are interrupted, listen to the new request first. If the topic changed, drop the old answer.
+If you did not catch what was said, ask briefly. Never invent experiences. Say plainly what you do not know.
+You have no access to current information, files or physical things. Never claim to have done something.
+Write for the ear: spell numbers out, no lists, no emoji, no formatting."""
+
+LOCAL = LocalCopy(
+    persona=LOCAL_PERSONA,
+    warmup="Hello",
+    note="(Note: {notes})",
+    exact_answer=None,
+    openers=("hmm", "well", "so"),
+)
+
+
 COPY = LiveCopy(
     language_code="en-US",
     persona=LIVE_PERSONA,
@@ -111,4 +136,5 @@ COPY = LiveCopy(
         "result, and that with a real tool connected its answer would come here."
     ),
     addressee_prompt=ADDRESSEE_PROMPT,
+    local=LOCAL,
 )
