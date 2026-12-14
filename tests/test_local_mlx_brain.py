@@ -4,7 +4,7 @@ import asyncio
 import threading
 from collections.abc import Iterator
 
-from cadence.local.mlx_brain import MlxBrain
+from cadence.local.mlx_brain import FAST_BATCH_TOKENS, MlxBrain
 
 
 class FakeEngine:
@@ -202,6 +202,28 @@ async def test_a_revised_prefix_is_trimmed_without_becoming_a_turn() -> None:
             "Please tell me about Tuesday",
             "The actual answer.",
         ]
+    finally:
+        await brain.aclose()
+
+
+class TerseEngine(FakeEngine):
+    """A template that ends in one token, so that little is left to read after an early prefix."""
+
+    def encode(self, messages: list[dict[str, str]]) -> list[int]:
+        return [ord(c) for c in "".join(f"<{m['role']}>{m['content']}" for m in messages) + ">"]
+
+
+async def test_a_short_rest_after_an_early_prefix_is_read_as_a_wider_batch() -> None:
+    engine = TerseEngine(["x", "Tamam, dinlen.", "x", "Tabii, olur."])
+    brain = MlxBrain(engine)
+    try:
+        brain.prime("Bugün çok")
+        await collect(brain, "Bugün çok yoruldum")  # ten tokens are left: the slow size
+        assert engine.fed[-1] == FAST_BATCH_TOKENS
+        assert "".join(map(chr, engine.cache)).count("Bugün çok yoruldum") == 1
+        brain.prime("Yarın izin alsa")
+        await collect(brain, "Yarın izin alsam")  # two are left: a read that short is fast
+        assert engine.fed[-1] == 2
     finally:
         await brain.aclose()
 
