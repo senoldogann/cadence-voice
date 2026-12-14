@@ -253,6 +253,9 @@ def main() -> None:
     args = parser.parse_args()
     check_port(args.port)
     copy = COPIES[args.lang]
+    if args.gemini and args.brain != "front" and args.lang != "tr":
+        # Dot's voice note is Turkish and one Dot thread is shared by every connection
+        raise SystemExit("work through Dot (--brain routed or dot) speaks Turkish only for now")
     if args.gemini:
         run_gemini(
             copy,

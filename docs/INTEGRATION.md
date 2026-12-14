@@ -160,6 +160,8 @@ copy = dataclasses.replace(
 VoiceAgent(copy, work=work, voices=("Kore", "Charon"), voice="Kore")
 ```
 
+`persona` is what Gemini Live is told. The local engine is told `copy.local` instead, a shorter persona written for a 4B model, so a product on `VoiceAgent.local` replaces that one too: `local=dataclasses.replace(voice_en.LOCAL, persona="You are the voice of Acme's help desk. Answer in one to three short sentences. ...")`. Replacing only `persona` leaves the local engine speaking as the stock assistant of the copy you started from (Dot, if that was `voice_tr.COPY`).
+
 `LiveCopy` checks itself when it is made: the progress and note lines must keep their `{request}`, `{status}` and `{heard}` placeholders, and the tool name must be an identifier.
 
 ## Other options

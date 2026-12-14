@@ -75,6 +75,12 @@ def pocket_voice(language: str, voice: str | None) -> TextToSpeech:  # pragma: n
     return PocketTurkishTTS(chosen) if language == "tr" else PocketEnglishTTS(chosen)
 
 
+async def close_voice(tts: TextToSpeech) -> None:
+    close = getattr(tts, "aclose", None)
+    if close is not None:
+        await close()
+
+
 @dataclass
 class LocalVoiceAgent:
     """A voice session server that needs no key and sends nothing anywhere.
@@ -96,6 +102,7 @@ class LocalVoiceAgent:
     _tts: TextToSpeech | None = field(default=None, init=False, repr=False)
     _clips: ClipBank = field(default_factory=ClipBank, init=False, repr=False)
     _judge: Judge | None = field(default=None, init=False, repr=False)
+    _lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.allowed_origins = tuple(self.allowed_origins)
@@ -110,18 +117,25 @@ class LocalVoiceAgent:
     async def load(self) -> None:
         """Load the voice, the model and Smart Turn. ``app()`` does it at startup; call it
         yourself before ``conversation()`` on a transport of your own."""
-        if self.loaded:
-            return
-        tts = pocket_voice(self._language, self.voice)
-        warm = getattr(tts, "warm_up", None)
-        if warm is not None:
-            await warm()
-        await self._clips.prepare(tts, marker_phrases(self._locale))
-        runtime = MlxRuntime(MlxEngine(self.model), self._local)
-        await runtime.start()
-        if self.smart_turn:
-            self._judge = SmartTurn(await asyncio.to_thread(fetch_model))
-        self._tts, self._runtime = tts, runtime
+        async with self._lock:  # one load at a time, and never beside aclose()
+            if self.loaded:
+                return
+            tts = pocket_voice(self._language, self.voice)
+            runtime: MlxRuntime | None = None
+            try:
+                warm = getattr(tts, "warm_up", None)
+                if warm is not None:
+                    await warm()
+                await self._clips.prepare(tts, marker_phrases(self._locale))
+                runtime = MlxRuntime(MlxEngine(self.model), self._local)
+                await runtime.start()
+                judge = SmartTurn(await asyncio.to_thread(fetch_model)) if self.smart_turn else None
+            except BaseException:  # failed or cancelled: release what was made, then re-raise
+                if runtime is not None:
+                    runtime.close()
+                await close_voice(tts)
+                raise
+            self._tts, self._runtime, self._judge = tts, runtime, judge
 
     def conversation(self, send_bytes: SendBytes, send_text: SendText) -> Conversation:
         """One session, for a transport of your own (anything that carries the page protocol)."""
@@ -145,14 +159,15 @@ class LocalVoiceAgent:
         return conversation
 
     async def aclose(self) -> None:
-        """Release the model's worker and the voice."""
-        runtime, self._runtime = self._runtime, None
-        if runtime is not None:
-            runtime.close()
-        tts, self._tts = self._tts, None
-        close = getattr(tts, "aclose", None)
-        if close is not None:
-            await close()
+        """Release the model's worker and the voice. A load in progress finishes first."""
+        async with self._lock:
+            runtime, self._runtime = self._runtime, None
+            tts, self._tts = self._tts, None
+            self._judge = None
+            if runtime is not None:
+                runtime.close()
+            if tts is not None:
+                await close_voice(tts)
 
     def app(self, *, test_controls: bool = False) -> web.Application:
         """The page (``/``), the client (``/static/cadence-voice.js``) and the session (``/ws``)."""
