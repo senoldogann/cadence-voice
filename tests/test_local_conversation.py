@@ -268,6 +268,21 @@ async def test_a_final_text_that_differs_replaces_the_speculated_reply() -> None
     await conversation.aclose()
 
 
+def count_starts(conversation: Conversation) -> list[str]:
+    """Every text the reply was started on: one means the draft was reused at the commit."""
+    started: list[str] = []
+    original = conversation._ensure_reply
+
+    async def counted(text: str, notes: list[str]) -> None:
+        before = conversation._started
+        await original(text, notes)
+        if conversation._started != before:  # a reuse returns without starting a reply
+            started.append(text)
+
+    conversation._ensure_reply = counted  # type: ignore[method-assign]
+    return started
+
+
 async def test_a_held_pause_starts_the_answer_before_the_turn_is_decided(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -279,6 +294,7 @@ async def test_a_held_pause_starts_the_answer_before_the_turn_is_decided(
     brain = MlxBrain(engine, copy=voice_tr.LOCAL)
     conversation, wire, _ = build(stt, brain, [SPEECH] * 8 + [QUIET] * 40)
     conversation.use_turn_judge(lambda _: 0.6)  # complete, not sure: the pause is held
+    starts = count_starts(conversation)
     await conversation.start()
     warmed = len(engine.fed)  # the persona read at start-up
     await feed(conversation, 8 + 10)  # 384 ms of quiet: the turn is still held open
@@ -288,7 +304,7 @@ async def test_a_held_pause_starts_the_answer_before_the_turn_is_decided(
     await feed(conversation, 40)  # the fallback ends the turn
     await until(lambda: wire.count("audio") >= 1)
     assert conversation._committed.is_set()
-    assert sum(1 for n in engine.fed[warmed:] if n > 2) == 1  # one draft, reused at the commit
+    assert starts == ["yarın hava nasıl olacak"]  # one draft, reused at the commit
     await conversation.aclose()
 
 
@@ -303,6 +319,7 @@ async def test_a_held_pause_whose_words_end_a_sentence_starts_the_answer(
     brain = MlxBrain(engine, copy=voice_tr.LOCAL)
     conversation, wire, _ = build(stt, brain, [SPEECH] * 8 + [QUIET] * 40)
     conversation.use_turn_judge(lambda _: 0.02)  # the model says unfinished
+    starts = count_starts(conversation)
     await conversation.start()
     warmed = len(engine.fed)
     await feed(conversation, 8 + 14)  # 448 ms of quiet: held, and already thinking
@@ -312,9 +329,7 @@ async def test_a_held_pause_whose_words_end_a_sentence_starts_the_answer(
     await feed(conversation, 8)  # 704 ms: the finished words end the turn before the fallback
     await until(lambda: wire.count("audio") >= 1)
     assert conversation._committed.is_set()
-    assert (
-        sum(1 for n in engine.fed[warmed:] if n > 2) == 1
-    )  # the draft is the reply, not a second try
+    assert starts == ["yarın hava nasıl olacak?"]  # the draft is the reply, not a second try
     await conversation.aclose()
 
 
@@ -340,6 +355,7 @@ async def test_a_held_pause_without_a_finished_line_waits_without_thinking(
     brain = MlxBrain(engine, copy=voice_tr.LOCAL)
     conversation, wire, _ = build(stt, brain, [SPEECH] * 8 + [QUIET] * 40)
     conversation.use_turn_judge(lambda _: 0.02)
+    starts = count_starts(conversation)
     await conversation.start()
     warmed = len(engine.fed)
     await feed(conversation, 8 + 30)  # 960 ms of quiet, the turn still open
@@ -347,7 +363,7 @@ async def test_a_held_pause_without_a_finished_line_waits_without_thinking(
     assert wire.count("audio") == 0
     await feed(conversation, 10)
     await until(lambda: wire.count("audio") >= 1)
-    assert sum(1 for n in engine.fed[warmed:] if n > 2) == 1
+    assert starts == ["yarın hava nasıl olacak"]
     await conversation.aclose()
 
 
