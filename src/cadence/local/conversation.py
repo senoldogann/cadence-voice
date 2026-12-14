@@ -47,7 +47,8 @@ from .clips import ClipBank, scale_pcm
 from .engines import SpeechToText, TextToSpeech, Transcript
 from .mlx_brain import MlxBrain
 from .session import DictatedSession, Interruption, SendBytes, SendText, Session
-from .vad import SpeechDetector, VadEvent
+from .turn_end import Judge, TurnTaker
+from .vad import WINDOW_SAMPLES, SpeechDetector, VadEvent
 
 log = logging.getLogger("cadence.local")
 
@@ -141,6 +142,7 @@ class Conversation:
             barge_in_confirm_s=barge_in_confirm_s,
         )
         self._detector = detector
+        self._turn_taker: TurnTaker | None = None
         self._vad_events: list[VadEvent] = []
         self._fed_this_frame = False
         self._turn_notes: list[str] = []
@@ -151,7 +153,7 @@ class Conversation:
         self._early = False  # the turn was taken at a pause because it was a question
         self._overlap_at = 0.0
         self._pause_at = 0.0
-        self._paused = False  # the detector heard a pause and the turn is not over yet
+        self._draft_allowed = False  # the pause sounds complete enough to draft
         self._turn = _Turn()
         self._preroll: deque[bytes] = deque()
         self._preroll_bytes = 0
@@ -182,6 +184,10 @@ class Conversation:
         return self._coordinator
 
     # --- life cycle ---------------------------------------------------------------------------
+
+    def use_turn_judge(self, judge: Judge) -> None:
+        """Keep the last eight seconds of this connection in memory for pause scoring."""
+        self._turn_taker = TurnTaker(judge)
 
     async def start(self) -> None:
         await self._stt.start()
@@ -229,6 +235,14 @@ class Conversation:
         self._vad_events.append(event)
 
     async def feed_mic(self, pcm: bytes) -> None:
+        # Apply the pause score before processing any later windows in a large packet.
+        step = WINDOW_SAMPLES * 2
+        for offset in range(0, len(pcm), step):
+            await self._feed_frame(pcm[offset : offset + step])
+
+    async def _feed_frame(self, pcm: bytes) -> None:
+        if self._turn_taker is not None and self._detector.speaking:
+            self._turn_taker.add([pcm])
         self._fed_this_frame = False
         self._remember(pcm)
         await self._session.feed_mic(pcm)
@@ -265,28 +279,36 @@ class Conversation:
     async def _on_vad(self, event: VadEvent) -> None:
         now = self._clock()
         if event.kind == "start":
-            self._paused = False
+            if self._turn_taker is not None:
+                self._turn_taker.start(list(self._preroll))
+            self._draft_allowed = False
             self._early = False
             await self._on_speech_start(now)
         elif event.kind == "resume":
-            self._paused = False
+            self._draft_allowed = False
             self._early = False
             await self._take_back_reply()
             await self._open_utterance()
         elif event.kind == "pause":
-            self._paused = True
             self._pause_at = now
             await self._close_utterance()
-            if not self._session.held and await self._backchannel_chance(now):
+            self._draft_allowed = await self._can_prepare_reply()
+            # A complete answer is already on its way. Reserve a listening sound for
+            # pauses where the speaker is likely to continue.
+            if (
+                not self._session.held
+                and (self._turn_taker is None or not self._draft_allowed)
+                and await self._backchannel_chance(now)
+            ):
                 self._backchannel_at = now
-            if self._speculative and isinstance(self._brain, MlxBrain):
+            if self._draft_allowed and self._speculative and isinstance(self._brain, MlxBrain):
                 # Apple can finalize before the VAD pause. No further transcript will wake us.
                 if self._turn.volatile:
                     await self._prepare_draft(self._turn.text())
                 elif len(self._turn.finals) > self._turn.finals_at_open:
                     await self._speculate(self._turn.text())
         elif event.kind == "end":
-            self._paused = False
+            self._draft_allowed = False
             await self._close_utterance()
             if not self._session.held:
                 self._coordinator.handle(UserSpeechEnded(t=now))
@@ -296,6 +318,20 @@ class Conversation:
             # The speech ended when the silence began: the detector needed ``end_silence_s`` of it.
             spoke_until = now - self._detector.end_silence_s
             self._finish = asyncio.create_task(self._finish_turn(spoke_until), name="finish-turn")
+
+    async def _can_prepare_reply(self) -> bool:
+        """An unfinished intonation keeps the floor, even when a question word came early."""
+        if self._turn_taker is None or self._session.held:
+            return True
+        probability = await asyncio.to_thread(self._turn_taker.judge)
+        if self._coordinator.stay_silent(self._pause_at, self._turn.text()):
+            return True  # Leave a clear aside separate from the next request.
+        if probability < 0.8:
+            self._detector.time_current_pause(1.2)
+            return False
+        if probability >= 0.95:
+            self._detector.time_current_pause(0.32)
+        return True
 
     async def _take_back_reply(self) -> None:
         """The user went on after a pause: a reply that is still being thought up is withdrawn."""
@@ -364,13 +400,20 @@ class Conversation:
         if transcript.text:
             turn.finals.append(transcript.text)
         turn.volatile = ""
+        # Dictation may identify an aside after the acoustic score extended the pause.
+        if (
+            self._turn_taker is not None
+            and not self._utterance_open
+            and self._coordinator.stay_silent(self._pause_at, turn.text())
+        ):
+            self._detector.restore_pause_timing()
         if self._speculative and self._quiet_since_pause():
             # The text is complete about 50 ms before the detector calls the turn over: the brain
             # starts now. If the user goes on, the reply is taken back in ``_take_back_reply``.
             asyncio.get_running_loop().create_task(self._speculate(turn.text()))
 
     def _quiet_since_pause(self) -> bool:
-        return not self._utterance_open and self._paused
+        return not self._utterance_open and self._draft_allowed
 
     async def _prepare_draft(self, text: str) -> None:
         """Only in-process inference may start on a partial question at the first pause."""
@@ -383,7 +426,7 @@ class Conversation:
             await self._ensure_reply(text)
 
     async def _speculate(self, text: str) -> None:
-        if not self._paused or self._utterance_open or text != self._turn.text():
+        if not self._draft_allowed or self._utterance_open or text != self._turn.text():
             return  # the user went on, or newer text has come in
         if (
             self._session.held
@@ -392,7 +435,12 @@ class Conversation:
         ):
             return
         await self._ensure_reply(text)
-        if len(text.split()) >= 3 and self._locale.is_question(text) and not self._early:
+        if (
+            self._turn_taker is None
+            and len(text.split()) >= 3
+            and self._locale.is_question(text)
+            and not self._early
+        ):
             # A finished question does not need 0.45 s of silence to be recognised as the end of
             # the turn: people answer questions fast. Take the turn now, at the pause.
             self._early = True

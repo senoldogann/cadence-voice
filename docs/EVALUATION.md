@@ -12,6 +12,14 @@ Five household lines, including a follow-up to a door request, produced no sound
 
 The local playback test fed all 15 ESC-50 clips from the benchmark through the detector while speech was queued. Three clips paused the first version of the early hold. After tuning on those clips, none did. This is a regression set, with no estimate of the error rate on unseen noise. The test did not cover room echo or a human microphone.
 
+To probe thinking pauses, use `uv run python local/probe_midpause.py --port 18781 --pause 600` and repeat with `--pause 1000`. The overall count includes prerecorded clips. The early reply count requires audio inside a speech phase.
+
+In an M4 run with a fresh connection per sentence, the four Turkish probe lines with two 600 ms gaps each produced three user captions per line with fixed timing. One synthesized answer began before the last input frame. With adaptive timing the same lines at 600 ms and 1,000 ms produced one user caption each, with zero early replies across eight trials. A listening clip played during four of the eight. These sentences also informed the timing thresholds.
+
+With adaptive timing enabled, the eight short turns from the original latency smoke test had a median of 747 ms to the first reply packet (520–1,976 ms). Part of the run overlapped the test suite. In a separate sequence, all five household lines stayed silent and the next three questions received answers. Playback paused at 82 ms for agreement and 102 ms for a stop, then resumed at 907 ms and stopped at 832 ms respectively. The same synthetic voice was used throughout. These examples test turn handling and do not measure conversational quality.
+
+In three connections to a running M4 server, preparing the MLX prompt took 1.16–1.56 s per connection. Preparing it once at server startup and copying its attention cache took 1–2 ms per connection. This excludes starting the server and opening dictation. With two simultaneous connections, generating an answer on one left the offsets, keys and values of all 34 layers unchanged on the other and on the server template.
+
 ## 1. Replay scenarios (every commit, milliseconds, no keys)
 
 A scenario is a timed event stream plus expectations:

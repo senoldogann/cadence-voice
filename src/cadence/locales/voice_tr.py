@@ -170,6 +170,8 @@ COPY = LiveCopy(
     addressee_prompt=ADDRESSEE_PROMPT,
 )
 
+LOCAL_WARMUP = "Merhaba"
+
 # Leave room for chat history below the MLX idle compaction threshold.
 LOCAL_PERSONA = """\
 Sen Dot'sun, Türkçe konuşan bir sesli yapay zekâsın. Karşındakiyle doğal ve samimi konuş, 'sen' de.

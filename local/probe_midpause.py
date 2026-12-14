@@ -15,6 +15,8 @@ docs/LOCAL_VOICE.md: four Turkish sentences, each with two pauses of ``--pause``
 Lines are now rendered by cadence-bench's ``speech()`` (trimmed and levelled), where that probe
 had its own trim. Without either it runs the ``<lang>-midpause-<pause>`` scenes of cadence-bench.
 In both, a cut-in is agent audio arriving before the sentence's last frame went out.
+The running-server probe also reports the subset inside a speech phase, so a listening sound
+alone can be distinguished from an early answer.
 """
 
 from __future__ import annotations
@@ -39,6 +41,7 @@ async def probe_running(url: str, voice: str, pause: int) -> int:
 
     clips = [render(voice, s.format(p=pause)) for s in SENTENCES]
     cut_ins = 0
+    early_replies = 0
     async with (
         aiohttp.ClientSession() as http,
         http.ws_connect(f"{url}/ws", max_msg_size=1 << 22) as ws,
@@ -49,12 +52,19 @@ async def probe_running(url: str, voice: str, pause: int) -> int:
         for index, pcm in enumerate(clips):
             stamp: dict[str, float] = {}
             await play(ws, pcm, stamp)
-            early = [t for t, _, _ in listener.audio if stamp["first"] <= t < stamp["last"]]
-            cut_ins += bool(early)
-            print(f"{index + 1} {'CUT IN' if early else 'waited'}", flush=True)
+            phases = [
+                speech for t, speech, _ in listener.audio if stamp["first"] <= t < stamp["last"]
+            ]
+            cut_ins += bool(phases)
+            early_replies += any(phases)
+            outcome = "waited"
+            if phases:
+                outcome = "CUT IN (reply)" if any(phases) else "CUT IN (clip only)"
+            print(f"{index + 1} {outcome}", flush=True)
             await silence(ws, 4.0)
             await listener.let_it_finish(ws, stamp["last"])
             await asyncio.sleep(0.5)
+    print(f"Early replies on {early_replies} of {len(clips)} sentences", flush=True)
     print(f"--- pause {pause} ms: cut in on {cut_ins} of {len(clips)} sentences", flush=True)
     return cut_ins
 

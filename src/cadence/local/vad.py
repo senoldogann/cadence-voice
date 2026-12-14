@@ -56,9 +56,10 @@ class SpeechDetector:
         self._deactivation = deactivation
         self._min_speech_windows = max(1, round(min_speech_s / WINDOW_S))
         self._pause_windows = max(1, round(pause_s / WINDOW_S))
-        self._end_windows = max(self._pause_windows, round(end_s / WINDOW_S))
+        self._normal_end_windows = max(self._pause_windows, round(end_s / WINDOW_S))
         self._pending: np.ndarray = np.zeros(0, dtype=np.float32)
         self._windows_seen = 0
+        self._end_windows = self._normal_end_windows
         self._speaking = False
         self._paused = False
         self._speech_run = 0
@@ -91,6 +92,16 @@ class SpeechDetector:
         """Silence after which the turn is declared over (the detector's own delay)."""
         return self._end_windows * WINDOW_S
 
+    def time_current_pause(self, silence_s: float) -> None:
+        """Adjust just this pause. A resumed voice restores the normal end delay."""
+        if self._paused:
+            self._end_windows = max(self._pause_windows + 1, round(silence_s / WINDOW_S))
+
+    def restore_pause_timing(self) -> None:
+        """End a previously extended pause no sooner than the next detector window."""
+        if self._paused:
+            self._end_windows = max(self._normal_end_windows, self._silence_run + 1)
+
     @property
     def speaking(self) -> bool:
         """Speech has started and the turn has not ended (a pause still counts as speaking)."""
@@ -113,6 +124,7 @@ class SpeechDetector:
         """Forget everything heard so far (also the model's memory when it has one)."""
         self._pending = np.zeros(0, dtype=np.float32)
         self._windows_seen = 0
+        self._end_windows = self._normal_end_windows
         self._speaking = False
         self._paused = False
         self._speech_run = 0
@@ -126,6 +138,7 @@ class SpeechDetector:
         loud = probability >= (self._deactivation if self._speaking else self._activation)
         events: list[VadEvent] = []
         if loud:
+            self._end_windows = self._normal_end_windows
             self._silence_run = 0
             self._speech_run += 1
             self._speech_peak = max(self._speech_peak, probability)
