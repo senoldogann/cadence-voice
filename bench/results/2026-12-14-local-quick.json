@@ -3,7 +3,7 @@
  "run": {
   "date": "2026-12-14",
   "model": "local",
-  "machine": "Darwin 25.6.0 arm64, Apple M4, 16 GB RAM, load 7.4",
+  "machine": "Darwin 25.6.0 arm64, Apple M4, 16 GB RAM, load 3.2",
   "quick": true,
   "reps": 1,
   "arms": [
@@ -22,11 +22,11 @@
    "tr-side-talk"
   ],
   "sessions": 5,
-  "minutes": 1.8,
+  "minutes": 1.6,
   "usage": {
    "local": {
     "sessions": 5,
-    "minutes": 1.8
+    "minutes": 1.6
    }
   }
  },
@@ -55,8 +55,8 @@
     },
     "barge_in_duck_ms": {
      "n": 1,
-     "p50": 104,
-     "p95": 104,
+     "p50": 101,
+     "p95": 101,
      "missed": 0
     },
     "yield_resumed": {
@@ -84,18 +84,18 @@
     },
     "reply_first_audio_ms": {
      "n": 6,
-     "p50": 1030,
-     "p95": 2425
+     "p50": 715,
+     "p95": 1327
     },
     "reply_heard_ms": {
      "n": 6,
-     "p50": 1040,
-     "p95": 2441
+     "p50": 740,
+     "p95": 1339
     },
     "listening_sound_ms": {
      "n": 6,
-     "p50": 1040,
-     "p95": 2441
+     "p50": 720,
+     "p95": 1339
     },
     "_errors": {
      "n": 0
@@ -123,14 +123,14 @@
    "lines": [],
    "turns": [
     {
-     "reply_ms": 1568.5607920167968,
-     "sound_ms": 1577.849542023614,
+     "reply_ms": 1009.610875044018,
+     "sound_ms": 1020.54370904807,
      "ack": false,
-     "heard_ms": 1597.3093750653788
+     "heard_ms": 1040.1287500280887
     }
    ],
    "error": null,
-   "session_s": 12.921169333043508
+   "session_s": 11.627573665929958
   },
   {
    "scene": "tr-midpause-1000",
@@ -151,14 +151,14 @@
    "lines": [],
    "turns": [
     {
-     "reply_ms": 1377.414416987449,
-     "sound_ms": 1378.1245419522747,
+     "reply_ms": 1326.9872500095516,
+     "sound_ms": 1339.3369159894064,
      "ack": false,
-     "heard_ms": 1398.5319170169532
+     "heard_ms": 1339.3369159894064
     }
    ],
    "error": null,
-   "session_s": 11.596858166973107
+   "session_s": 11.597579583991319
   },
   {
    "scene": "tr-barge-in",
@@ -169,24 +169,24 @@
    "pause_ms": 0,
    "cut_in": null,
    "held": null,
-   "duck_ms": 104.42712507210672,
+   "duck_ms": 100.97858298104256,
    "resumed": null,
    "dead_air_ms": null,
    "dead_air_heard_ms": null,
    "murmurs": null,
-   "dry_spells": 3,
+   "dry_spells": 0,
    "tool_called": null,
    "lines": [],
    "turns": [
     {
-     "reply_ms": 2425.3621250391006,
-     "sound_ms": 2441.3028749404475,
+     "reply_ms": 665.8452079864219,
+     "sound_ms": 679.0512499865144,
      "ack": false,
-     "heard_ms": 2441.3028749404475
+     "heard_ms": 699.7815830400214
     }
    ],
    "error": null,
-   "session_s": 16.419342667097226
+   "session_s": 14.038284541107714
   },
   {
    "scene": "tr-yield-evet",
@@ -207,14 +207,14 @@
    "lines": [],
    "turns": [
     {
-     "reply_ms": 921.0520000196993,
-     "sound_ms": 938.3517079986632,
+     "reply_ms": 734.8322079051286,
+     "sound_ms": 739.3900830065832,
      "ack": false,
-     "heard_ms": 938.3517079986632
+     "heard_ms": 759.5642919186503
     }
    ],
    "error": null,
-   "session_s": 10.671570000005886
+   "session_s": 10.218392084003426
   },
   {
    "scene": "tr-side-talk",
@@ -252,20 +252,20 @@
    ],
    "turns": [
     {
-     "reply_ms": 789.5906670019031,
-     "sound_ms": 798.3654589625075,
+     "reply_ms": 714.6808340912685,
+     "sound_ms": 719.8689590441063,
      "ack": false,
-     "heard_ms": 819.8338749352843
+     "heard_ms": 719.8689590441063
     },
     {
-     "reply_ms": 1030.0150840776041,
-     "sound_ms": 1039.8843750590459,
+     "reply_ms": 712.9392079077661,
+     "sound_ms": 719.7434579720721,
      "ack": false,
-     "heard_ms": 1039.8843750590459
+     "heard_ms": 740.0164169957861
     }
    ],
    "error": null,
-   "session_s": 53.72430012503173
+   "session_s": 49.60827954206616
   }
  ]
 }

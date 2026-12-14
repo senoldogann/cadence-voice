@@ -25,7 +25,7 @@ The local brain hands its text to the voice piece by piece, and the user hears n
 
 The 30-answer dictation round trip (`local/probe_speech_edges.py` style, run over the replies the brain produced for those sentences) read back 4 of 8 replies word for word with the short first piece against 3 of 8 with the old cut; both runs differ on spelling ("birçok" heard as "bir çok", digits) and the replies differ between runs because the model samples, so this shows no loss at this sample size, not equality. A canned exact answer (a unit conversion) keeps its whole sentence: cutting inside a number would put a pause in the middle of it.
 
-An end-to-end run on a quiet machine is still owed: the bench run attempted after the change met a load average of 21.5 and is not a measurement.
+End to end, on the same quick scenes with the same bench (one repetition, load average 3.2): the reply's first sound came p50 715 ms (p95 1,327) after the line ended, against 1,030 (2,425) in the run before the change (load 7.4) and 1,034-1,057 for Gemini Live on these scenes (load 7.3). The before and after runs are not a controlled pair (different loads and different sampled answers); the component pairs above are.
 
 ## Local thinking during a held pause
 
