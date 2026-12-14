@@ -19,6 +19,7 @@ from collections.abc import AsyncIterator
 
 from aiohttp import web
 
+from ..locales import voice_tr
 from .brains import Brain, DotBrain, OllamaBrain, RoutedBrain
 from .clips import ClipBank
 from .conversation import Conversation, marker_phrases
@@ -76,7 +77,7 @@ def build_front(name: str, model: str | None) -> Brain:
         return LiveKitBrain(model or DEFAULT_MODEL)
     if name == "ollama":
         return OllamaBrain(model or "gemma3:4b")
-    return MlxBrain(MlxEngine(model) if model else None)
+    return MlxBrain(MlxEngine(model or DEFAULT_REPO), copy=voice_tr.LOCAL)
 
 
 def build_brain(name: str, front: str, model: str | None) -> Brain:
@@ -130,7 +131,6 @@ def run_gemini(
     missing key is asked for on the terminal."""
     from dotenv import load_dotenv
 
-    from ..locales import voice_tr
     from ..voice import VoiceAgent
     from .demo import demo_work
     from .gemini_live import WorkHandler
@@ -245,7 +245,7 @@ def main() -> None:
     tts = build_tts(args.tts, args.voice)
     clips = ClipBank()
     runtime = (
-        MlxRuntime(MlxEngine(args.model or DEFAULT_REPO))
+        MlxRuntime(MlxEngine(args.model or DEFAULT_REPO), voice_tr.LOCAL)
         if args.stt == "apple" and args.brain == "front" and args.front == "mlx"
         else None
     )
@@ -263,7 +263,9 @@ def main() -> None:
             ws.send_str,
             stt=stt,
             tts=SharedVoice(tts),
-            brain=MlxBrain(runtime) if runtime else build_brain(args.brain, args.front, args.model),
+            brain=MlxBrain(runtime, copy=runtime.copy)
+            if runtime
+            else build_brain(args.brain, args.front, args.model),
             detector=default_detector(),
             clips=clips,
         )

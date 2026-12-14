@@ -34,15 +34,12 @@ from collections.abc import AsyncGenerator, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Protocol
 
-from ..locales.duration_tr import duration_answer
-from ..locales.voice_tr import LOCAL_PERSONA, LOCAL_WARMUP
+from ..locales.live import LocalCopy
 from .sentences import PieceSplitter
 
 log = logging.getLogger("cadence.local")
 
 DEFAULT_REPO = "mlx-community/gemma-3-4b-it-4bit"
-
-# The persona (``persona.py``) is read once into the cache, so it can be as long as it needs.
 
 #: The sliding-window layers of gemma3 keep 1024 tokens. Past that their cache wraps and can no
 #: longer be cut back, so the whole conversation would be re-read (2.5 s). Stay well under it.
@@ -145,10 +142,13 @@ def _messages(persona: str, history: list[dict[str, str]], user: str) -> list[di
 
 
 class MlxRuntime:
-    """One server owns the weights and worker. Each socket gets its own sampler and KV cache."""
+    """One server owns the weights and worker. Each socket gets its own sampler and KV cache.
 
-    def __init__(self, engine: MlxEngine) -> None:
+    The persona is read once here, at startup; every brain made on this runtime speaks with it."""
+
+    def __init__(self, engine: MlxEngine, copy: LocalCopy) -> None:
         self._engine = engine
+        self.copy = copy
         self.prefix: tuple[int, ...] = ()
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mlx-server")
 
@@ -158,7 +158,7 @@ class MlxRuntime:
     def _prepare(self) -> tuple[int, ...]:
         """Run the expensive first forward pass once, with no user input or history."""
         self._engine.load()
-        ids = self._engine.encode(_messages(LOCAL_PERSONA, [], LOCAL_WARMUP))
+        ids = self._engine.encode(_messages(self.copy.persona, [], self.copy.warmup))
         tokens = [token for _, token in self._engine.stream(ids, 1)]
         return tuple((ids + tokens)[: self._engine.offset()])
 
@@ -175,9 +175,9 @@ class MlxBrain:
 
     def __init__(
         self,
-        engine: Engine | MlxRuntime | None = None,
+        engine: Engine | MlxRuntime,
         *,
-        persona: str = LOCAL_PERSONA,
+        copy: LocalCopy,
         max_tokens: int = 100,
         max_context_tokens: int = MAX_CONTEXT_TOKENS,
         keep_tokens: int = KEEP_TOKENS,
@@ -185,14 +185,16 @@ class MlxBrain:
     ) -> None:
         self._engine: Engine
         if isinstance(engine, MlxRuntime):
+            if engine.copy != copy:
+                raise ValueError("a brain on a shared runtime speaks with the runtime's LocalCopy")
             self._engine = engine.new_engine()
             self._pool = engine.pool
             self._owns_pool = False
         else:
-            self._engine = engine or MlxEngine()
+            self._engine = engine
             self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mlx-brain")
             self._owns_pool = True
-        self._persona = persona
+        self._copy = copy
         self._max_tokens = max_tokens
         self._max_context = max_context_tokens
         self._keep_tokens = keep_tokens
@@ -212,10 +214,10 @@ class MlxBrain:
         On a shared runtime the persona is already read. One token still goes through the
         model, so that it is back in memory while the page says it is connecting."""
         loop = asyncio.get_running_loop()
-        if self._cached and self._persona == LOCAL_PERSONA:
+        if self._cached:
             await loop.run_in_executor(self._pool, self._touch)
         else:
-            await loop.run_in_executor(self._pool, self._prime, LOCAL_WARMUP)
+            await loop.run_in_executor(self._pool, self._prime, self._copy.warmup)
 
     async def keep_warm(self) -> None:
         """Run one token through the model and leave the conversation as it was.
@@ -266,7 +268,7 @@ class MlxBrain:
     # --- prompt and cache ----------------------------------------------------------------------
 
     def _messages(self, user: str) -> list[dict[str, str]]:
-        return _messages(self._persona, self._history, user)
+        return _messages(self._copy.persona, self._history, user)
 
     def _advance(
         self,
@@ -309,7 +311,7 @@ class MlxBrain:
         self, user_text: str, notes: list[str], committed: asyncio.Event
     ) -> AsyncGenerator[str, None]:
         """Decode during dictation, but never remember a discarded draft as a real turn."""
-        turn = user_text if not notes else f"{user_text}\n\n(Not: {' '.join(notes)})"
+        turn = self._copy.with_notes(user_text, notes)
         async with self._lock:
             await self._finish_prefill()
             loop = asyncio.get_running_loop()
@@ -323,8 +325,8 @@ class MlxBrain:
 
             def work() -> None:
                 try:
-                    if self._persona == LOCAL_PERSONA:
-                        exact = duration_answer(user_text)
+                    if self._copy.exact_answer is not None:
+                        exact = self._copy.exact_answer(user_text)
                         if exact is not None:
                             put(exact)
                             return
@@ -403,7 +405,7 @@ class MlxBrain:
         floor, so that it happens once in a while and not at every turn."""
         if prompt_tokens <= self._max_context:
             return False
-        persona_only = len(self._engine.encode([{"role": "system", "content": self._persona}]))
+        persona_only = len(self._engine.encode([{"role": "system", "content": self._copy.persona}]))
         while len(self._history) >= 2:
             del self._history[:2]
             if len(self._engine.encode(self._messages("x"))) <= persona_only + self._keep_tokens:
