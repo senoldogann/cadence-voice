@@ -8,7 +8,7 @@ from collections.abc import Callable
 import numpy as np
 
 from cadence.local import protocol
-from cadence.local.clips import ClipBank
+from cadence.local.clips import ClipBank, trim_marker
 from cadence.local.conversation import Conversation, marker_phrases
 from cadence.local.engines import Transcript
 from cadence.local.vad import WINDOW_SAMPLES, SpeechDetector
@@ -377,3 +377,79 @@ async def test_an_oversized_opener_cannot_queue_ahead_of_the_answer() -> None:
         assert [size for kind, size in wire.events if kind == "audio"] == [len(CHUNK)]
     finally:
         await conversation.aclose()
+
+
+async def test_a_mid_question_pause_keeps_one_turn_until_the_voice_finishes() -> None:
+    first = "Yarın nereye gideceğimi"
+    second = "henüz bilmiyorum"
+    stt = FakeSTT([first, second], delay=0)
+    brain = FakeBrain("Birlikte düşünelim.")
+    scores = [SPEECH] * 8 + [QUIET] * 31 + [SPEECH] * 8 + [QUIET] * 10
+    conversation, wire, _ = build(stt, brain, scores, cfg=Settings(opener_enabled=False))
+    sizes: list[int] = []
+    probabilities = iter([0.1, 0.99])
+
+    def judge(samples: np.ndarray) -> float:
+        sizes.append(len(samples))
+        return next(probabilities)
+
+    conversation.use_turn_judge(judge)
+    await conversation.start()
+    try:
+        await feed(conversation, 39)
+        assert not brain.calls
+        assert wire.count("caption") == 0
+        assert wire.count("audio") == 0
+        await feed(conversation, 18)
+        await until(lambda: wire.count("speech") == 2)
+        assert wire.count("audio") == 1
+        assert sizes[1] > sizes[0]
+        assert [line for line, _ in brain.calls] == [f"{first} {second}"]
+        assert wire.count("caption") == 2
+    finally:
+        await conversation.aclose()
+
+
+async def test_a_low_score_expires_even_when_silence_arrives_in_one_packet() -> None:
+    stt = FakeSTT(["Bugün biraz dalgınım"], delay=0)
+    brain = FakeBrain("Dinliyorum.")
+    conversation, wire, _ = build(stt, brain, [SPEECH] * 8 + [QUIET] * 38)
+    conversation.use_turn_judge(lambda samples: 0.1)
+    await conversation.start()
+    try:
+        await conversation.feed_mic(WINDOW * (8 + 37))
+        assert conversation._detector.speaking
+        assert not brain.calls
+        await conversation.feed_mic(WINDOW)
+        await until(lambda: wire.count("speech") == 2)
+        assert [line for line, _ in brain.calls] == ["Bugün biraz dalgınım"]
+    finally:
+        await conversation.aclose()
+
+
+async def test_uncertain_room_followup_stays_separate_from_the_next_request() -> None:
+    stt = FakeSTT(["Selin kapıyı kapatır mısın", "Evet onu da", "Dot, iki kere iki kaç"], delay=0)
+    brain = FakeBrain("Dört.")
+    conversation, wire, _ = build(stt, brain, ([SPEECH] * 8 + [QUIET] * 14) * 3)
+    scores = iter([0.99, 0.1, 0.99])
+    conversation.use_turn_judge(lambda samples: next(scores))
+    await conversation.start()
+    try:
+        await feed(conversation, 22)
+        await until(lambda: wire.count("caption") == 1)
+        await feed(conversation, 22)
+        await until(lambda: wire.count("caption") == 2)
+        assert not brain.calls
+        assert wire.count("audio") == 0
+        await feed(conversation, 22)
+        await until(lambda: wire.count("speech") == 2)
+        assert [line for line, _ in brain.calls] == ["Dot, iki kere iki kaç"]
+    finally:
+        await conversation.aclose()
+
+
+def test_listening_marker_keeps_both_syllables_and_the_pause_between_them() -> None:
+    quiet = bytes(protocol.SPEAKER_RATE // 100 * 2)
+    syllable = np.full(protocol.SPEAKER_RATE // 8, 4000, dtype="<i2").tobytes()
+    sound = syllable + quiet * 12 + syllable
+    assert trim_marker(quiet * 18 + sound + quiet * 54) == quiet * 3 + sound + quiet * 6

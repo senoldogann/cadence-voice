@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Protocol
 
 from ..locales.duration_tr import duration_answer
-from ..locales.voice_tr import LOCAL_PERSONA
+from ..locales.voice_tr import LOCAL_PERSONA, LOCAL_WARMUP
 from .sentences import PieceSplitter
 
 log = logging.getLogger("cadence.local")
@@ -83,7 +83,11 @@ class MlxEngine:  # pragma: no cover - needs the model and a GPU; measured, see 
             loaded = load(self._repo)
             self._model, self._tokenizer = loaded[0], loaded[1]
         self._sampler = make_sampler(temp=self._temperature)
-        self._cache = make_prompt_cache(self._model)
+        # A server template contains only the initial prompt. MLX's own prompt cache
+        # uses deepcopy to keep in-place attention updates local to the consumer.
+        self._cache = (
+            make_prompt_cache(self._model) if self._cache is None else copy.deepcopy(self._cache)
+        )
 
     def encode(self, messages: list[dict[str, str]]) -> list[int]:
         ids = self._tokenizer.apply_chat_template(messages, add_generation_prompt=True)
@@ -119,18 +123,34 @@ class MlxEngine:  # pragma: no cover - needs the model and a GPU; measured, see 
             yield response.text, int(response.token)
 
 
+def _messages(persona: str, history: list[dict[str, str]], user: str) -> list[dict[str, str]]:
+    return [
+        {"role": "system", "content": persona},
+        *history,
+        {"role": "user", "content": user},
+    ]
+
+
 class MlxRuntime:
     """One server owns the weights and worker. Each socket gets its own sampler and KV cache."""
 
     def __init__(self, engine: MlxEngine) -> None:
         self._engine = engine
+        self.prefix: tuple[int, ...] = ()
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mlx-server")
 
     async def start(self) -> None:
-        await asyncio.get_running_loop().run_in_executor(self.pool, self._engine.load)
+        self.prefix = await asyncio.get_running_loop().run_in_executor(self.pool, self._prepare)
+
+    def _prepare(self) -> tuple[int, ...]:
+        """Run the expensive first forward pass once, with no user input or history."""
+        self._engine.load()
+        ids = self._engine.encode(_messages(LOCAL_PERSONA, [], LOCAL_WARMUP))
+        tokens = [token for _, token in self._engine.stream(ids, 1)]
+        return tuple((ids + tokens)[: self._engine.offset()])
 
     def new_engine(self) -> MlxEngine:
-        # The template never decodes. load() allocates a fresh cache on the worker.
+        # load() isolates the attention cache on the MLX worker before the first write.
         return copy.copy(self._engine)
 
     def close(self) -> None:
@@ -167,7 +187,7 @@ class MlxBrain:
         self._background: set[asyncio.Task[None]] = set()
         self._prefill: asyncio.Future[None] | None = None
         self._history: list[dict[str, str]] = []
-        self._cached: list[int] = []  # the tokens the cache holds, in order
+        self._cached: list[int] = list(engine.prefix) if isinstance(engine, MlxRuntime) else []
         self._lock = asyncio.Lock()
         self._loaded = False
 
@@ -176,7 +196,10 @@ class MlxBrain:
     async def warm_up(self) -> None:
         """Load the model, compile its kernels and read the persona into the cache."""
         loop = asyncio.get_running_loop()
-        await loop.run_in_executor(self._pool, self._prime, "Merhaba")
+        if self._cached and self._persona == LOCAL_PERSONA:
+            await loop.run_in_executor(self._pool, self._ensure_loaded)
+        else:
+            await loop.run_in_executor(self._pool, self._prime, LOCAL_WARMUP)
 
     def _ensure_loaded(self) -> None:
         if not self._loaded:
@@ -209,11 +232,7 @@ class MlxBrain:
     # --- prompt and cache ----------------------------------------------------------------------
 
     def _messages(self, user: str) -> list[dict[str, str]]:
-        return [
-            {"role": "system", "content": self._persona},
-            *self._history,
-            {"role": "user", "content": user},
-        ]
+        return _messages(self._persona, self._history, user)
 
     def _advance(
         self,

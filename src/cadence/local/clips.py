@@ -13,10 +13,27 @@ from collections.abc import Iterable
 import numpy as np
 
 from .engines import TextToSpeech
+from .protocol import SPEAKER_RATE
 
 log = logging.getLogger("cadence.local")
 
 _MAX_CLIP_S = 2.0  # a "hmm" longer than this is a synthesis fault, not a sound
+
+
+def trim_marker(pcm: bytes) -> bytes:
+    """Remove synthesized padding around a marker, keeping breaths and internal pauses."""
+    frame = SPEAKER_RATE // 100  # 10 ms
+    samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32)
+    if samples.size < frame:
+        return pcm
+    frames = np.pad(samples, (0, -len(samples) % frame)).reshape(-1, frame)
+    rms = np.sqrt((frames**2).mean(axis=1))
+    voiced = np.flatnonzero(rms > 0.03 * rms.max())
+    if not voiced.size:
+        return pcm
+    start = max(0, int(voiced[0]) - 3)
+    end = int(voiced[-1]) + 1 + 6
+    return pcm[start * frame * 2 : end * frame * 2]
 
 
 def scale_pcm(pcm: bytes, volume: float) -> bytes:
@@ -50,8 +67,8 @@ class ClipBank:
             except Exception:
                 log.exception("could not render the clip %r", phrase)
                 continue
-            if 0 < len(pcm) <= _MAX_CLIP_S * 48_000:
-                self._clips[phrase] = pcm
+            if 0 < len(pcm) <= _MAX_CLIP_S * SPEAKER_RATE * 2:
+                self._clips[phrase] = trim_marker(pcm)
             else:
                 log.warning("dropped the clip %r: %d bytes", phrase, len(pcm))
         return len(self._clips)

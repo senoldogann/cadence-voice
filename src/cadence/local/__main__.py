@@ -27,6 +27,7 @@ from .mlx_brain import DEFAULT_REPO, MlxBrain, MlxEngine, MlxRuntime
 from .server import build_app, default_detector
 from .session import Session
 from .testing import ToneSynth
+from .turn_end import SmartTurn, fetch_model
 
 
 class SharedVoice:
@@ -244,13 +245,15 @@ def main() -> None:
         else None
     )
 
+    judge = SmartTurn(fetch_model()) if runtime is not None else None
+
     def factory(ws: web.WebSocketResponse) -> Session | Conversation:
         if args.stt == "none":  # transport and interruption tests: no ears, no brain
             return Session(ws.send_bytes, ws.send_str, detector=default_detector(), synth=tts)
         from .apple import AppleSpeechToText
 
         stt: SpeechToText = AppleSpeechToText()
-        return Conversation(
+        conversation = Conversation(
             ws.send_bytes,
             ws.send_str,
             stt=stt,
@@ -259,6 +262,9 @@ def main() -> None:
             detector=default_detector(),
             clips=clips,
         )
+        if judge is not None:
+            conversation.use_turn_judge(judge)
+        return conversation
 
     app = build_app(factory, test_controls=args.test_controls)
     url = f"http://127.0.0.1:{args.port}"

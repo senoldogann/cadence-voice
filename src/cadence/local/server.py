@@ -99,11 +99,8 @@ def origin_allowed(
 
 
 def default_detector() -> SpeechDetector:
-    # A turn ends after 0.45 s of silence. 0.2 s (the first version) won the 300 ms race to a
-    # first sound but cut people up mid-sentence: natural pauses are 0.3 to 0.5 s ("Hayat nasıl
-    # gidiyor bugün ... nelerden bahsedeceksin"). The reply is prepared from the first 0.16 s
-    # of quiet on (``Conversation``) and only spoken once the turn is over, so the long wait
-    # costs little: the answer starts when the model is ready, not 0.45 s later.
+    # Silence alone gives the speaker 0.45 s. The local MLX loop can adjust one pause
+    # at a time after the first 0.16 s of quiet, when the turn judge hears the ending.
     return SpeechDetector(end_s=0.45)
 
 
