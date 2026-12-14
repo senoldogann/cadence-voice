@@ -39,10 +39,11 @@ livekit = [
   "aiohttp>=3.9",
   "python-dotenv>=1.0",
 ]
-# The all-on-this-Mac loop (python -m cadence.local without --gemini): Pocket TTS Turkish, a
+# The all-on-this-Mac loop (python -m cadence.local without --gemini): Pocket TTS, a
 # small MLX model, Apple dictation.
 local = [
   "cadence-voice[voice]",
+  "pocket-tts>=3.3,<4",
   "pocket-tts-turkish>=0.1,<1",
   "mlx-lm>=0.31; sys_platform == 'darwin'",
 ]
@@ -121,5 +122,5 @@ files = ["src/cadence"]
 warn_unreachable = true
 
 [[tool.mypy.overrides]]
-module = ["dotenv.*", "mlx_lm.*", "pocket_tts_turkish.*", "torch.*"]
+module = ["dotenv.*", "mlx_lm.*", "pocket_tts.*", "pocket_tts_turkish.*", "torch.*"]
 ignore_missing_imports = true

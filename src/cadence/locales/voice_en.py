@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from .live import Listening, LiveCopy
 
+TTS_WARMUP = "Hello."
+
 LIVE_PERSONA = """\
 You are a voice assistant talking with the user face to face; this is a conversation, not a \
 presentation. Speak like a relaxed, sharp person: short sentences, natural fillers ("well", \

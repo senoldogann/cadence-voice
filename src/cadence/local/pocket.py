@@ -1,6 +1,6 @@
-"""Pocket TTS Turkish as the local mouth: open weights, no key, streams while it generates.
+"""Pocket TTS for Turkish and English: open weights, no key, streams while it generates.
 
-The package (``pip install pocket-tts-turkish``, Apache-2.0 code, CC-BY-4.0 weights: credit
+The Turkish package (``pip install pocket-tts-turkish``, Apache-2.0 code, CC-BY-4.0 weights: credit
 "Pocket TTS Turkish, wite-tech, after Kyutai Pocket TTS" wherever the voice is shown) is imported
 only when a voice is first needed, so the rest of Cadence works without it. Measured on an Apple M4
 (``docs/research/local-voice/tts-natural-A.md``): first audio 70 to 220 ms, about 1.2 GB of memory.
@@ -8,7 +8,7 @@ only when a voice is first needed, so the rest of Cadence works without it. Meas
 One worker runs the model serially. Each piece has a separate output queue, so a listener who
 pauses playback does not block the next connection after the worker finishes that piece.
 
-The model pads every piece: about 180 ms of quiet before the first sound, and after its own end
+The Turkish model pads every piece: about 180 ms of quiet before the first sound, and after its end
 mark the library goes on for 240 to 400 ms, in which the model made a noise in 8 of 30 pieces
 (dictation heard a word in one of them). So each piece is cut at the end mark, the quiet before
 its first sound is dropped, and what follows its last sound is a pause chosen by the mark the text
@@ -22,21 +22,27 @@ import asyncio
 import contextlib
 import logging
 import threading
+from abc import ABC, abstractmethod
 from collections import deque
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterable, Iterator
+from collections.abc import AsyncGenerator, Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
 
 import numpy as np
 from numpy.typing import NDArray
 
+from ..locales import voice_en, voice_tr
 from . import protocol
+
+if TYPE_CHECKING:
+    from torch import Tensor
+
+    _VoiceState = dict[str, dict[str, Tensor]]
 
 log = logging.getLogger("cadence.local")
 
 Samples = NDArray[np.float32]
 
-_WARM_UP_TEXT = "Merhaba."
 _END = object()
 
 _WINDOW_S = 0.01  # the edges of a piece are found in 10 ms windows
@@ -50,10 +56,44 @@ _CLAUSE_END = frozenset(",;:")
 _CLOSERS = "\"'”’)»"
 
 
-class _Model(Protocol):
-    sample_rate: int
+class _Speaker(Protocol):
+    @property
+    def sample_rate(self) -> int: ...
 
+
+_SpeakerT = TypeVar("_SpeakerT", bound=_Speaker)
+
+
+class _Model(_Speaker, Protocol):
     def stream(self, text: str, **options: Any) -> Iterator[Any]: ...
+
+
+class _EnglishModel(_Speaker, Protocol):
+    def get_state_for_audio_prompt(self, voice: str, /) -> _VoiceState: ...
+
+    def generate_audio_stream(
+        self,
+        model_state: _VoiceState,
+        text_to_generate: str,
+        /,
+        *,
+        frames_after_eos: int,
+        copy_state: bool,
+        stop: threading.Event,
+    ) -> Iterator[Tensor | Samples]: ...
+
+
+def _load_english(threads: int | None) -> _EnglishModel:  # pragma: no cover - needs the model
+    try:
+        from pocket_tts import TTSModel
+    except ImportError as error:
+        raise RuntimeError("Pocket TTS is not installed: pip install pocket-tts") from error
+    if threads is not None:  # torch takes every core otherwise, and the Mac must stay usable
+        import torch
+
+        torch.set_num_threads(threads)
+    model: _EnglishModel = TTSModel.load_model(language="english")
+    return model
 
 
 def _load_pocket(device: str, threads: int | None) -> _Model:
@@ -95,7 +135,7 @@ def pause_after(text: str) -> float:
     return 0.0  # cut in the middle of a clause: the next piece goes on with the phrase
 
 
-def shape_edges(chunks: Iterable[Samples], rate: int, pause_s: float) -> Iterator[Samples]:
+def shape_edges(chunks: Iterable[Samples | Tensor], rate: int, pause_s: float) -> Iterator[Samples]:
     """Drop the quiet before a piece's first sound and replace the quiet after its last sound
     with ``pause_s`` of digital silence, in a chunk of its own.
 
@@ -137,32 +177,24 @@ def to_pcm16(samples: Any) -> bytes:
     return bytes((np.clip(array, -1.0, 1.0) * 32767.0).astype("<i2").tobytes())
 
 
-class PocketTurkishTTS:
-    """``TextToSpeech`` for the local session. ``voice`` is one of female_1..3 / male_1..3."""
+class _PocketTTS(ABC, Generic[_SpeakerT]):
+    """Load and stream on a single worker, with one cancellation event per piece."""
 
-    def __init__(
-        self,
-        voice: str = "female_1",
-        *,
-        emotion: str | None = None,
-        seed: int | None = None,
-        device: str = "cpu",
-        threads: int | None = 2,
-        loader: Callable[[], _Model] | None = None,
-    ) -> None:
-        self._options: dict[str, Any] = {"voice": voice}
-        if emotion is not None:
-            self._options["emotion"] = emotion
-        if seed is not None:
-            self._options["seed"] = seed
-        self._loader = loader or (lambda: _load_pocket(device, threads))
-        self._model: _Model | None = None
+    def __init__(self, loader: Callable[[], _SpeakerT], warmup: str) -> None:
+        self._warmup = warmup
+        self._loader = loader
+        self._model: _SpeakerT | None = None
         # One thread: the model is not re-entrant, and a single busy core keeps the Mac usable.
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pocket-tts")
 
+    @abstractmethod
+    def _stream(
+        self, model: _SpeakerT, text: str, stop: threading.Event
+    ) -> Iterator[Samples | Tensor]: ...
+
     async def warm_up(self) -> None:
-        """Load the model and render one short word, so the first real answer is not 400 ms late."""
-        async with contextlib.aclosing(self._run(_WARM_UP_TEXT)) as pieces:
+        """Load the model and render a short word before the first real answer."""
+        async with contextlib.aclosing(self.synthesize(self._warmup)) as pieces:
             async for _ in pieces:
                 pass
 
@@ -171,12 +203,7 @@ class PocketTurkishTTS:
         macOS when other programs want the memory, and the next answer waits until it is back."""
         await self.warm_up()
 
-    async def synthesize(self, text: str) -> AsyncIterator[bytes]:
-        async with contextlib.aclosing(self._run(text)) as pieces:
-            async for chunk in pieces:
-                yield chunk
-
-    async def _run(self, text: str) -> AsyncGenerator[bytes, None]:
+    async def synthesize(self, text: str) -> AsyncGenerator[bytes, None]:
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue[object] = asyncio.Queue()
         stop = threading.Event()
@@ -187,12 +214,14 @@ class PocketTurkishTTS:
                     return  # cancelled while queued behind another connection
                 if self._model is None:
                     self._model = self._loader()
+                if stop.is_set():
+                    return  # cancelled during loading, before preparing the voice
                 if self._model.sample_rate != protocol.SPEAKER_RATE:
                     raise RuntimeError(
                         f"voice runs at {self._model.sample_rate} Hz, "
                         f"the page plays {protocol.SPEAKER_RATE} Hz"
                     )
-                raw = self._model.stream(text, **self._options)
+                raw = self._stream(self._model, text, stop)
                 for piece in shape_edges(raw, protocol.SPEAKER_RATE, pause_after(text)):
                     if stop.is_set():
                         break
@@ -217,3 +246,51 @@ class PocketTurkishTTS:
 
     async def aclose(self) -> None:
         self._pool.shutdown(wait=False, cancel_futures=True)
+
+
+class PocketTurkishTTS(_PocketTTS[_Model]):
+    """``TextToSpeech`` for the local session. ``voice`` is one of female_1..3 / male_1..3."""
+
+    def __init__(
+        self,
+        voice: str = "female_1",
+        *,
+        emotion: str | None = None,
+        seed: int | None = None,
+        device: str = "cpu",
+        threads: int | None = 2,
+        loader: Callable[[], _Model] | None = None,
+    ) -> None:
+        super().__init__(loader or (lambda: _load_pocket(device, threads)), voice_tr.TTS_WARMUP)
+        self._options: dict[str, Any] = {"voice": voice}
+        if emotion is not None:
+            self._options["emotion"] = emotion
+        if seed is not None:
+            self._options["seed"] = seed
+
+    def _stream(self, model: _Model, text: str, stop: threading.Event) -> Iterator[Samples]:
+        return model.stream(text, **self._options)
+
+
+class PocketEnglishTTS(_PocketTTS[_EnglishModel]):
+    """Speak with one predefined English voice, reusing its prompt state across pieces."""
+
+    def __init__(
+        self,
+        voice: str = "alba",
+        *,
+        threads: int | None = 2,
+        loader: Callable[[], _EnglishModel] | None = None,
+    ) -> None:
+        super().__init__(loader or (lambda: _load_english(threads)), voice_en.TTS_WARMUP)
+        self._voice = voice
+        self._state: _VoiceState | None = None
+
+    def _stream(
+        self, model: _EnglishModel, text: str, stop: threading.Event
+    ) -> Iterator[Samples | Tensor]:
+        if self._state is None:
+            self._state = model.get_state_for_audio_prompt(self._voice)
+        return model.generate_audio_stream(
+            self._state, text, frames_after_eos=0, copy_state=True, stop=stop
+        )

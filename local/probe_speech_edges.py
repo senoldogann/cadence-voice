@@ -1,6 +1,7 @@
 """Where does each spoken piece begin and end, and are all of its words still there?
 
-    nice -n 19 .venv/bin/python local/probe_speech_edges.py
+    nice -n 19 .venv/bin/python local/probe_speech_edges.py            # Turkish
+    nice -n 19 .venv/bin/python local/probe_speech_edges.py --lang en  # English
 
 Thirty short answers go through the Pocket TTS wrapper as the session uses it. Per piece: the time
 to the first chunk, the quiet before the first sound, the quiet after the last sound and the pause
@@ -12,6 +13,7 @@ Dictation writes numbers as digits and "Tabii" as "Tabi", so those lines differ 
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import logging
 import re
@@ -21,11 +23,12 @@ import numpy as np
 from scipy.signal import resample_poly
 
 from cadence.local.apple import AppleSpeechToText
-from cadence.local.pocket import PocketTurkishTTS
+from cadence.local.pocket import PocketEnglishTTS, PocketTurkishTTS
 from cadence.local.protocol import MIC_RATE, SPEAKER_RATE
 
 WINDOW = SPEAKER_RATE // 100
 LOUD_RMS = 0.01
+Speaker = PocketTurkishTTS | PocketEnglishTTS
 PIECES = [
     "Ankara.",
     "Olur.",
@@ -67,9 +70,55 @@ PAIRS = [
     ("Türkiye'nin başkenti Ankara'dır.", "Nüfusu beş milyondan fazladır."),
 ]
 
+ENGLISH_PIECES = [
+    "Paris.",
+    "Sure.",
+    "Yes.",
+    "Of course,",
+    "I see,",
+    "That makes four.",
+    "I think so.",
+    "Great!",
+    "Hello!",
+    "Okay.",
+    "Well,",
+    "Certainly,",
+    "I agree.",
+    "That's lovely.",
+    "Why not?",
+    "I'm fine, thanks.",
+    "Sounds like a hard day,",
+    "What a great idea!",
+    "Do you want a joke?",
+    "Don't you think so?",
+    "For today I'd suggest some tea.",
+    "Both would be nice right now.",
+    "You need to get up early tomorrow,",
+    "Of course, I'll tell you a long story.",
+    "Once upon a time, far away, there was a small village among the stars.",
+    "If you want to make a nice plan for the weekend I can give you a few ideas.",
+    "The capital of France is Paris.",
+    "An hour has sixty minutes.",
+    "A little rest will do you good.",
+    "Coffee or tea?",
+]
+ENGLISH_PAIRS = [
+    ("Sounds like a hard day,", "a little rest will do you good."),
+    ("Of course, I'll tell you a long story.", "Once upon a time there was a small village."),
+    ("Sure,", "for today I'd suggest some tea."),
+    ("What a great idea!", "When do you want to start?"),
+    ("You need to get up early tomorrow,", "so go to bed early."),
+    ("The capital of France is Paris.", "More than two million people live there."),
+]
+
 
 def words(text: str) -> list[str]:
+    """Lower-cased words without punctuation; Turkish dotted and dotless i kept apart."""
     return re.sub(r"[^\w\s]", "", text.replace("I", "ı").replace("İ", "i").lower()).split()
+
+
+def english_words(text: str) -> list[str]:
+    return re.sub(r"[^\w\s']", "", text.lower()).split()
 
 
 def samples(pcm: bytes) -> np.ndarray:
@@ -95,7 +144,7 @@ def split_pause(chunks: list[bytes]) -> tuple[np.ndarray, float]:
     return samples(b"".join(sound)), pause_bytes / 2 / SPEAKER_RATE
 
 
-async def render(tts: PocketTurkishTTS, text: str) -> tuple[list[bytes], float]:
+async def render(tts: Speaker, text: str) -> tuple[list[bytes], float]:
     started = time.perf_counter()
     first_s = 0.0
     chunks: list[bytes] = []
@@ -109,8 +158,8 @@ async def render(tts: PocketTurkishTTS, text: str) -> tuple[list[bytes], float]:
 class Ears:
     """Apple dictation as a listener: everything it makes of one stretch of audio."""
 
-    def __init__(self) -> None:
-        self._stt = AppleSpeechToText()
+    def __init__(self, locale: str) -> None:
+        self._stt = AppleSpeechToText(locale)
         self._finals: list[str] = []
         self._reader: asyncio.Task[None] | None = None
 
@@ -145,21 +194,28 @@ class Ears:
 
 
 async def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--lang", choices=["tr", "en"], default="tr")
+    lang = parser.parse_args().lang
     logging.disable(logging.CRITICAL)
-    tts = PocketTurkishTTS(seed=1000)
+    tts: Speaker = PocketTurkishTTS(seed=1000) if lang == "tr" else PocketEnglishTTS()
+    pieces, pairs = (PIECES, PAIRS) if lang == "tr" else (ENGLISH_PIECES, ENGLISH_PAIRS)
+    split = words if lang == "tr" else english_words
+    started = time.perf_counter()
     await tts.warm_up()
-    ears = Ears()
+    print(f"loaded and warmed up in {time.perf_counter() - started:.1f} s", flush=True)
+    ears = Ears("tr-TR" if lang == "tr" else "en-US")
     await ears.start()
     exact = 0
     first_ms: list[float] = []
     before_ms: list[int] = []
     after_ms: list[float] = []
-    for text in PIECES:
+    for text in pieces:
         chunks, first_s = await render(tts, text)
         sound, pause_s = split_pause(chunks)
         lead, trail = quiet_edges_ms(sound)
         heard = await ears.hear(sound)
-        same = words(heard) == words(text)
+        same = split(heard) == split(text)
         exact += same
         first_ms.append(first_s * 1000)
         before_ms.append(lead)
@@ -170,21 +226,21 @@ async def main() -> None:
             f"{trail:3d} ms + pause {pause_s * 1000:3.0f} ms {'ok  ' if same else 'DIFF'} {heard!r}",
             flush=True,
         )
-    print(f"read back exactly: {exact}/{len(PIECES)}")
+    print(f"read back exactly: {exact}/{len(pieces)}")
     print(
         f"medians: first chunk {np.median(first_ms):.0f} ms, quiet before "
         f"{np.median(before_ms):.0f} ms, quiet after with the pause {np.median(after_ms):.0f} ms"
     )
     joined = 0
-    for one, two in PAIRS:
+    for one, two in pairs:
         first, _ = await render(tts, one)
         second, _ = await render(tts, two)
         last_sound, _ = split_pause(second)
         heard = await ears.hear(np.concatenate([samples(b"".join(first)), last_sound]))
-        same = words(heard) == words(f"{one} {two}")
+        same = split(heard) == split(f"{one} {two}")
         joined += same
         print(f"{'ok  ' if same else 'DIFF'} {one!r} + {two!r} -> {heard!r}", flush=True)
-    print(f"pairs read back exactly: {joined}/{len(PAIRS)}")
+    print(f"pairs read back exactly: {joined}/{len(pairs)}")
     await ears.aclose()
     await tts.aclose()
 
