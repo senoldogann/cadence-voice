@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from .live import Listening, LiveCopy, LocalCopy
 
+PREPARING = "Preparing the voice and language models. The first launch may need a download."
+LOAD_FAILED = "Cannot reach the server. Check the terminal and reload this page."
 TTS_WARMUP = "Hello."
 
 LIVE_PERSONA = """\

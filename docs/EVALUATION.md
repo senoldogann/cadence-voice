@@ -2,6 +2,17 @@
 
 "More human" is only a claim until it is measured. Cadence measures behavior at three levels.
 
+## Local startup
+
+On an M4 MacBook Air with 16 GB, alternate fresh Python processes for the previous sequential loader (`a70e1f4`) and the concurrent loader. Start timing at process launch. Request `/` until it responds and then `/health` until HTTP 200, retrying every 40 ms. The page can show a loading message before the microphone controls are available. These are HTTP times, excluding browser rendering, microphone permission and connection setup.
+
+| Language | First page, sequential | First page, concurrent | Ready, sequential | Ready, concurrent |
+| --- | ---: | ---: | ---: | ---: |
+| English | 9.124 s | 0.266 s | 9.125 s | 5.835 s |
+| Turkish | 12.221 s | 0.350 s | 12.223 s | 8.359 s |
+
+Medians of three runs per language and loader, with the same models already downloaded, `HF_HUB_OFFLINE=1`, and the new marker cache populated. Background load varied, particularly during compilation. Concurrent readiness ranged from 5.529 to 7.448 s in English and 5.903 to 13.797 s in Turkish. A first run also synthesizes the markers. Startup times do not measure conversational latency.
+
 ## Local Turkish overlap
 
 For a keyless check on macOS, run `uv run python -m cadence.local --port 18781` and then `uv run python local/bench_loop_e2e.py --port 18781`. The interruption metric ends at the playback pause request. It excludes the speaker fade and the time dictation needs to decide whether to resume. Count the first audio of a reply separately from any prerecorded opener.

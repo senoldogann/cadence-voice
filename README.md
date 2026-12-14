@@ -6,7 +6,11 @@ It ships with **Turkish** as the flagship language and **English**, and a langua
 
 ## Talk locally on an Apple silicon Mac
 
-From this checkout, run `make voice` (Turkish) or `uv run --extra local python -m cadence.local --lang en --open` (English) on macOS with dictation and the Swift compiler available. The first run downloads gemma3 4B (3.4 GB), Pocket TTS and Smart Turn v3.2 (8.7 MB). Speech recognition, replies and speech synthesis run on the Mac without an API key. In your own project it is one line:
+From this checkout, run `make voice` (Turkish) or `uv run --extra local python -m cadence.local --lang en --open` (English) on macOS with dictation and the Swift compiler available. The first run downloads gemma3 4B (3.4 GB), Pocket TTS and Smart Turn v3.2 (8.7 MB). Speech recognition, replies and speech synthesis run on the Mac without an API key.
+
+The standalone page opens while the models load and switches to the voice controls automatically. It waits for readiness before offering microphone access. Later starts reuse short synthesized listening sounds and openers under `~/.cache/cadence/markers` (or `$XDG_CACHE_HOME/cadence/markers`). This cache contains no microphone audio, transcripts or replies.
+
+In your own project it is one line:
 
 ```python
 from cadence import VoiceAgent  # pip install "cadence-voice[local]"

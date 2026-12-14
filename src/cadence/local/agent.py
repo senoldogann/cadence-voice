@@ -18,11 +18,11 @@ from dataclasses import dataclass, field
 from aiohttp import web
 
 from ..locales.live import LiveCopy, LocalCopy
-from .clips import ClipBank
+from .clips import ClipBank, marker_directory
 from .conversation import Conversation, local_locale, marker_phrases
 from .engines import TextToSpeech
 from .mlx_brain import DEFAULT_REPO, MlxBrain, MlxEngine, MlxRuntime
-from .server import AUTH_TIMEOUT_S, Authenticate, Authorize, default_detector
+from .server import AUTH_TIMEOUT_S, Authenticate, Authorize, build_app, default_detector
 from .session import SendBytes, SendText
 from .turn_end import Judge, SmartTurn, fetch_model
 
@@ -114,6 +114,41 @@ class LocalVoiceAgent:
     def loaded(self) -> bool:
         return self._runtime is not None
 
+    async def _prepare_voice(self, tts: TextToSpeech) -> ClipBank:
+        warm = getattr(tts, "warm_up", None)
+        if warm is not None:
+            await warm()
+        voice = self.voice or LOCAL_LANGUAGES[self._language]
+        clips = ClipBank()
+        phrases = marker_phrases(self._locale)
+        # A custom voice file or URL can change without its name changing.
+        if voice.isidentifier():
+            directory = await asyncio.to_thread(marker_directory, self._language, voice)
+            await clips.prepare_cached(tts, phrases, directory)
+        else:
+            await clips.prepare(tts, phrases)
+        return clips
+
+    async def _prepare_judge(self) -> Judge | None:
+        if not self.smart_turn:
+            return None
+        return await asyncio.to_thread(lambda: SmartTurn(fetch_model()))
+
+    async def _prepare_engines(
+        self, runtime: MlxRuntime, tts: TextToSpeech
+    ) -> tuple[ClipBank, Judge | None]:
+        try:
+            async with asyncio.TaskGroup() as group:
+                voice = group.create_task(self._prepare_voice(tts))
+                group.create_task(runtime.start())
+                turn = group.create_task(self._prepare_judge())
+        except ExceptionGroup as errors:
+            # Preserve the original exception type for callers of load().
+            if len(errors.exceptions) == 1:
+                raise errors.exceptions[0] from errors
+            raise
+        return voice.result(), turn.result()
+
     async def load(self) -> None:
         """Load the voice, the model and Smart Turn. ``app()`` does it at startup; call it
         yourself before ``conversation()`` on a transport of your own."""
@@ -123,19 +158,15 @@ class LocalVoiceAgent:
             tts = pocket_voice(self._language, self.voice)
             runtime: MlxRuntime | None = None
             try:
-                warm = getattr(tts, "warm_up", None)
-                if warm is not None:
-                    await warm()
-                await self._clips.prepare(tts, marker_phrases(self._locale))
                 runtime = MlxRuntime(MlxEngine(self.model), self._local)
-                await runtime.start()
-                judge = SmartTurn(await asyncio.to_thread(fetch_model)) if self.smart_turn else None
+                clips, judge = await self._prepare_engines(runtime, tts)
             except BaseException:  # failed or cancelled: release what was made, then re-raise
                 if runtime is not None:
                     runtime.close()
                 await close_voice(tts)
                 raise
             self._tts, self._runtime, self._judge = tts, runtime, judge
+            self._clips = clips
 
     def conversation(self, send_bytes: SendBytes, send_text: SendText) -> Conversation:
         """One session, for a transport of your own (anything that carries the page protocol)."""
@@ -171,21 +202,32 @@ class LocalVoiceAgent:
 
     def app(self, *, test_controls: bool = False) -> web.Application:
         """The page (``/``), the client (``/static/cadence-voice.js``) and the session (``/ws``)."""
-        from ..voice import serve_app
+
+        async def load(_: web.Application) -> None:
+            await self.load()
+
+        app = self._routes(test_controls)
+        app.on_startup.append(load)
+        return app
+
+    def _routes(self, test_controls: bool) -> web.Application:
+        async def close(_: web.Application) -> None:
+            await self.aclose()
 
         def factory(ws: web.WebSocketResponse) -> Conversation:
             return self.conversation(ws.send_bytes, ws.send_str)
 
-        return serve_app(
+        app = build_app(
             factory,
-            self.load,
-            self.aclose,
             test_controls=test_controls,
             allowed_origins=tuple(self.allowed_origins),
             authorize=self.authorize,
             authenticate=self.authenticate,
             auth_timeout=self.auth_timeout,
         )
+
+        app.on_cleanup.append(close)
+        return app
 
     def mount(self, parent: web.Application, prefix: str = "/voice") -> None:
         """Serve the voice under ``prefix`` of an aiohttp app you already run."""
@@ -195,6 +237,6 @@ class LocalVoiceAgent:
 
     def run(self, *, host: str = "127.0.0.1", port: int = 8780, open_page: bool = False) -> None:
         """Serve until Ctrl+C."""
-        from ..voice import run_app
+        from .startup import run_local_server
 
-        run_app(self.app(), host, port, open_page)
+        run_local_server(self, host, port, open_page, False)

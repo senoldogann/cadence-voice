@@ -117,20 +117,16 @@ def run_local(
 ) -> None:
     """The default stack, as ``VoiceAgent.local(copy)`` serves it."""
     from ..voice import VoiceAgent
+    from .startup import run_local_server
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     agent = VoiceAgent.local(copy, model=model, voice=voice)
-    app = agent.app(test_controls=test_controls)
-    url = f"http://127.0.0.1:{port}"
-
-    async def announce(_: web.Application) -> None:
-        print(f"Voice ({copy.language_code}) is on {url}. Ctrl+C stops it.", flush=True)
-        if open_page:
-            webbrowser.open(url)
-
-    app.on_startup.append(announce)  # after the agent's load
-    print("Loading the voice and the model (the first start downloads about 3 GB)...", flush=True)
-    serve(app, port)
+    try:
+        run_local_server(agent, "127.0.0.1", port, open_page, test_controls)
+    except OSError as error:
+        if error.errno == errno.EADDRINUSE:
+            raise SystemExit(port_in_use_message(port)) from None
+        raise
 
 
 def run_gemini(
