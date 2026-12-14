@@ -85,6 +85,11 @@ class PocketTurkishTTS:
             async for _ in pieces:
                 pass
 
+    async def keep_warm(self) -> None:
+        """Render the short word again. A voice that has not run for a while is put away by
+        macOS when other programs want the memory, and the next answer waits until it is back."""
+        await self.warm_up()
+
     async def synthesize(self, text: str) -> AsyncIterator[bytes]:
         async with contextlib.aclosing(self._run(text)) as pieces:
             async for chunk in pieces:

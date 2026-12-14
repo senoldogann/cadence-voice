@@ -101,6 +101,15 @@ async def test_warm_up_loads_once_and_renders_a_word() -> None:
     await tts.aclose()
 
 
+async def test_keeping_warm_renders_the_short_word_again() -> None:
+    model = FakeModel(pieces=1)
+    tts = PocketTurkishTTS(loader=lambda: model)
+    await tts.warm_up()
+    await tts.keep_warm()
+    assert [call[0] for call in model.calls] == ["Merhaba.", "Merhaba."]
+    await tts.aclose()
+
+
 def test_cloud_audio_at_another_rate_is_brought_to_the_speaker_rate() -> None:
     from cadence.local.cloud_tts import to_speaker_rate
 

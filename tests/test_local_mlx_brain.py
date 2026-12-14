@@ -206,6 +206,37 @@ async def test_a_revised_prefix_is_trimmed_without_becoming_a_turn() -> None:
         await brain.aclose()
 
 
+async def test_keeping_warm_runs_the_model_and_leaves_the_conversation_as_it_was() -> None:
+    engine = FakeEngine(["Merhaba.", "Evet.", "Tabii, buyur."])
+    brain = MlxBrain(engine)
+    try:
+        await brain.keep_warm()  # nothing has been read yet: there is nothing to keep
+        assert engine.loaded == 0
+        await brain.warm_up()
+        held, passes = list(engine.cache), len(engine.fed)
+        await brain.keep_warm()
+        assert len(engine.fed) == passes + 1
+        assert engine.cache == held  # the token it produced was taken out again
+        assert await collect(brain, "merhaba") == ["Tabii, buyur."]
+    finally:
+        await brain.aclose()
+
+
+async def test_keeping_warm_stays_out_of_a_turn() -> None:
+    engine = FakeEngine(["Merhaba.", "Tabii, bir. İki."])
+    brain = MlxBrain(engine)
+    try:
+        await brain.warm_up()
+        stream = brain.reply("merhaba", [])
+        assert await anext(stream) == "Tabii, bir."
+        passes = len(engine.fed)
+        await brain.keep_warm()  # the reply is still using the model
+        assert len(engine.fed) == passes
+        await stream.aclose()
+    finally:
+        await brain.aclose()
+
+
 class TerseEngine(FakeEngine):
     """A template that ends in one token, so that little is left to read after an early prefix."""
 

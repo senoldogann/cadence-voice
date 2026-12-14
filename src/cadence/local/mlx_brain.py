@@ -17,6 +17,10 @@ What is left to read after an early prefix is often a handful of tokens, and tha
 MLX is slow at: on the same M4 three to nine tokens take 0.12 to 0.69 s, ten to sixteen take
 0.09 s (``local/bench_feed_batch.py``). Such a read is widened with the tokens before it
 (``FAST_BATCH_TOKENS``).
+
+A model that has not run for a while is put away by macOS when other programs want the memory,
+and its next pass waits until it is back. ``keep_warm`` is such a pass with nothing to say; the
+conversation runs it while nobody speaks, so that the wait does not fall into a turn.
 """
 
 from __future__ import annotations
@@ -203,17 +207,38 @@ class MlxBrain:
     # --- life cycle ----------------------------------------------------------------------------
 
     async def warm_up(self) -> None:
-        """Load the model, compile its kernels and read the persona into the cache."""
+        """Load the model, compile its kernels and read the persona into the cache.
+
+        On a shared runtime the persona is already read. One token still goes through the
+        model, so that it is back in memory while the page says it is connecting."""
         loop = asyncio.get_running_loop()
         if self._cached and self._persona == LOCAL_PERSONA:
-            await loop.run_in_executor(self._pool, self._ensure_loaded)
+            await loop.run_in_executor(self._pool, self._touch)
         else:
             await loop.run_in_executor(self._pool, self._prime, LOCAL_WARMUP)
+
+    async def keep_warm(self) -> None:
+        """Run one token through the model and leave the conversation as it was.
+
+        Does nothing while a turn is using the model: that turn keeps it warm."""
+        reading = self._prefill is not None and not self._prefill.done()
+        if self._lock.locked() or reading or not self._cached:
+            return
+        await asyncio.get_running_loop().run_in_executor(self._pool, self._touch)
 
     def _ensure_loaded(self) -> None:
         if not self._loaded:
             self._engine.load()
             self._loaded = True
+
+    def _touch(self) -> None:
+        """Feed the last cached token again and take out what it produced: every layer and the
+        whole conversation are read, and the cache ends as it began."""
+        self._ensure_loaded()
+        held = list(self._cached)
+        self._advance(held, threading.Event(), 1, None)
+        self._engine.trim(self._engine.offset() - len(held))
+        self._cached = held[: self._engine.offset()]
 
     def prime(self, partial: str) -> None:
         """Read a prefix once while dictation continues. The worker serializes all cache use."""
