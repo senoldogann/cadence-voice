@@ -3,13 +3,17 @@
  "run": {
   "date": "2026-12-14",
   "model": "local",
-  "machine": "Darwin 25.6.0 arm64, Apple M4, 16 GB RAM, load 4.3",
+  "machine": "Darwin 25.6.0 arm64, Apple M4, 16 GB RAM, load 7.4",
   "quick": true,
   "reps": 1,
   "arms": [
    "local"
   ],
-  "not_measured": {},
+  "not_measured": {
+   "local": [
+    "tr-work"
+   ]
+  },
   "scenes": [
    "tr-noise-cough",
    "tr-midpause-1000",
@@ -18,11 +22,11 @@
    "tr-side-talk"
   ],
   "sessions": 5,
-  "minutes": 1.7,
+  "minutes": 1.8,
   "usage": {
    "local": {
     "sessions": 5,
-    "minutes": 1.7
+    "minutes": 1.8
    }
   }
  },
@@ -51,8 +55,8 @@
     },
     "barge_in_duck_ms": {
      "n": 1,
-     "p50": 101,
-     "p95": 101,
+     "p50": 104,
+     "p95": 104,
      "missed": 0
     },
     "yield_resumed": {
@@ -80,18 +84,18 @@
     },
     "reply_first_audio_ms": {
      "n": 6,
-     "p50": 1227,
-     "p95": 1424
+     "p50": 1030,
+     "p95": 2425
     },
     "reply_heard_ms": {
      "n": 6,
-     "p50": 1238,
-     "p95": 1440
+     "p50": 1040,
+     "p95": 2441
     },
     "listening_sound_ms": {
      "n": 6,
-     "p50": 1238,
-     "p95": 1440
+     "p50": 1040,
+     "p95": 2441
     },
     "_errors": {
      "n": 0
@@ -119,14 +123,14 @@
    "lines": [],
    "turns": [
     {
-     "reply_ms": 1297.9256669059396,
-     "sound_ms": 1300.2134169219062,
+     "reply_ms": 1568.5607920167968,
+     "sound_ms": 1577.849542023614,
      "ack": false,
-     "heard_ms": 1320.5870839301497
+     "heard_ms": 1597.3093750653788
     }
    ],
    "error": null,
-   "session_s": 12.452858833014034
+   "session_s": 12.921169333043508
   },
   {
    "scene": "tr-midpause-1000",
@@ -147,14 +151,14 @@
    "lines": [],
    "turns": [
     {
-     "reply_ms": 1424.1801250027493,
-     "sound_ms": 1439.830542076379,
+     "reply_ms": 1377.414416987449,
+     "sound_ms": 1378.1245419522747,
      "ack": false,
-     "heard_ms": 1439.830542076379
+     "heard_ms": 1398.5319170169532
     }
    ],
    "error": null,
-   "session_s": 12.004372042021714
+   "session_s": 11.596858166973107
   },
   {
    "scene": "tr-barge-in",
@@ -165,24 +169,24 @@
    "pause_ms": 0,
    "cut_in": null,
    "held": null,
-   "duck_ms": 100.53395805880427,
+   "duck_ms": 104.42712507210672,
    "resumed": null,
    "dead_air_ms": null,
    "dead_air_heard_ms": null,
    "murmurs": null,
-   "dry_spells": 0,
+   "dry_spells": 3,
    "tool_called": null,
    "lines": [],
    "turns": [
     {
-     "reply_ms": 1226.8656670348719,
-     "sound_ms": 1238.4972090367228,
+     "reply_ms": 2425.3621250391006,
+     "sound_ms": 2441.3028749404475,
      "ack": false,
-     "heard_ms": 1238.4972090367228
+     "heard_ms": 2441.3028749404475
     }
    ],
    "error": null,
-   "session_s": 14.644425667007454
+   "session_s": 16.419342667097226
   },
   {
    "scene": "tr-yield-evet",
@@ -203,14 +207,14 @@
    "lines": [],
    "turns": [
     {
-     "reply_ms": 1400.2040419727564,
-     "sound_ms": 1420.2272919937968,
+     "reply_ms": 921.0520000196993,
+     "sound_ms": 938.3517079986632,
      "ack": false,
-     "heard_ms": 1420.2272919937968
+     "heard_ms": 938.3517079986632
     }
    ],
    "error": null,
-   "session_s": 11.351048334036022
+   "session_s": 10.671570000005886
   },
   {
    "scene": "tr-side-talk",
@@ -226,7 +230,7 @@
    "dead_air_ms": null,
    "dead_air_heard_ms": null,
    "murmurs": null,
-   "dry_spells": 4,
+   "dry_spells": 0,
    "tool_called": null,
    "lines": [
     {
@@ -248,20 +252,20 @@
    ],
    "turns": [
     {
-     "reply_ms": 689.1435839934275,
-     "sound_ms": 699.0290840622038,
+     "reply_ms": 789.5906670019031,
+     "sound_ms": 798.3654589625075,
      "ack": false,
-     "heard_ms": 718.307250062935
+     "heard_ms": 819.8338749352843
     },
     {
-     "reply_ms": 1062.3449999839067,
-     "sound_ms": 1080.0764579325914,
+     "reply_ms": 1030.0150840776041,
+     "sound_ms": 1039.8843750590459,
      "ack": false,
-     "heard_ms": 1098.6402499256656
+     "heard_ms": 1039.8843750590459
     }
    ],
    "error": null,
-   "session_s": 52.8613694999367
+   "session_s": 53.72430012503173
   }
  ]
 }

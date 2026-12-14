@@ -136,11 +136,25 @@ async def test_a_local_only_run_skips_the_work_scene_and_never_asks_for_the_key(
     assert report["run"]["model"] == "local"
     assert report["run"]["arms"] == ["local"]
     assert report["run"]["scenes"] == ["tr-noise-cough"]  # tr-work was never played
-    assert report["run"]["not_measured"] == {}
+    assert report["run"]["not_measured"] == {"local": ["tr-work"]}  # selected, never played
     assert {r["scene"] for r in report["results"]} == {"tr-noise-cough"}
     assert set(report["scores"]["tr"]) == {"local"}
     assert "- Model: `local`" in md
     assert "Cadence off" not in md.split("## tr")[1].split("| Metric")[0]
+
+
+async def test_a_local_run_that_selects_no_work_scene_carries_no_not_measured_note(
+    servers: dict[str, str], tmp_path: Path, no_key: list[str]
+) -> None:
+    report = await run_cli(
+        ["--arms", "local", "--only", "tr-noise-cough", "--reps", "1"],
+        tmp_path,
+        {"local": servers["on"]},
+    )
+    name, md = report["_files"]
+    assert name.endswith("-local.json")
+    assert report["run"]["not_measured"] == {}
+    assert "is not measured on the `work` scenes" not in md
 
 
 async def test_a_mixed_run_asks_for_the_key_and_marks_the_work_row_not_measured(

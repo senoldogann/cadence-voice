@@ -1,4 +1,4 @@
-"""``cadence-bench``: replay the fixed scenes through a live voice session, Cadence on and off.
+"""``cadence-bench``: replay the fixed scenes through a live voice session, arm by arm.
 
     cadence-bench --quick                  # ~3 minutes: the Turkish quick scenes, once each
     cadence-bench                          # every scene, Turkish and English, 3 repetitions
@@ -130,6 +130,7 @@ def build_report(
     date: str,
     machine_line: str,
     arms: list[str],
+    selected: list[Scene],
 ) -> dict[str, Any]:
     rows = [result.as_dict() for result in results]
     usage = {
@@ -148,7 +149,7 @@ def build_report(
             "quick": quick,
             "reps": reps,
             "arms": arms,
-            "not_measured": not_measured(arms, scenes),
+            "not_measured": not_measured(arms, selected),
             "scenes": [scene.id for scene in scenes],
             "sessions": len(results),
             "minutes": round(sum(r.session_s for r in results) / 60, 1),
@@ -298,7 +299,7 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
-    for arm, ids in not_measured(args.arms, scenes).items():
+    for arm, ids in not_measured(args.arms, selected).items():
         why = "; ".join(sorted(set(UNMEASURED[arm].values())))
         print(f"{arm}: not measured on {', '.join(ids)} ({why})", flush=True)
     sounds = SoundBank(manifest)
@@ -345,6 +346,7 @@ def main(argv: list[str] | None = None) -> int:
         date=date,
         machine_line=machine(),
         arms=args.arms,
+        selected=selected,
     )
     json_path, md_path = write_report(report, args.out)
     print(scorecard_markdown(report))

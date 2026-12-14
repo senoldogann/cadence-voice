@@ -241,7 +241,8 @@ def scorecard_markdown(report: dict[str, Any]) -> str:
         if any(errors.values()):
             failed = ", ".join(f"{arm} {errors[arm]}" for arm in shown)
             lines += ["", f"Scene runs that failed (left out): {failed}."]
-        notes = [unmeasured_note(arm) for arm in shown if arm in UNMEASURED]
+        skipped = report["run"].get("not_measured", {})
+        notes = [unmeasured_note(arm) for arm in shown if arm in skipped]
         if notes:
             lines += ["", *notes]
     used = {arm for arms in report["scores"].values() for arm in arms}
