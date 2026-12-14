@@ -401,6 +401,7 @@ local = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "onnxruntime" },
+    { name = "pocket-tts" },
     { name = "pocket-tts-turkish" },
     { name = "python-dotenv" },
 ]
@@ -432,6 +433,7 @@ requires-dist = [
     { name = "mlx-lm", marker = "sys_platform == 'darwin' and extra == 'local'", specifier = ">=0.31" },
     { name = "numpy", marker = "extra == 'voice'", specifier = ">=1.26" },
     { name = "onnxruntime", marker = "extra == 'voice'", specifier = ">=1.20" },
+    { name = "pocket-tts", marker = "extra == 'local'", specifier = ">=3.3,<4" },
     { name = "pocket-tts-turkish", marker = "extra == 'local'", specifier = ">=0.1,<1" },
     { name = "python-dotenv", marker = "extra == 'livekit'", specifier = ">=1.0" },
     { name = "python-dotenv", marker = "extra == 'voice'", specifier = ">=1.0" },
