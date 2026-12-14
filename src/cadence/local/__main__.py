@@ -3,7 +3,7 @@
     python -m cadence.local --open        # the whole loop; opens the page in your browser
 
 The loop: microphone -> Silero speech detector -> Apple on-device dictation -> Cadence core ->
-a small local model (Ollama) in front and Dot behind it -> Pocket TTS Turkish -> speaker.
+an on-device model (MLX by default) -> Pocket TTS Turkish -> speaker.
 No key and no cloud service is needed. The test modes (``--stt none --tts tone``) keep the
 transport and the interruption path measurable without any engine.
 """
@@ -15,6 +15,7 @@ import errno
 import logging
 import socket
 import webbrowser
+from collections.abc import AsyncIterator
 
 from aiohttp import web
 
@@ -22,9 +23,20 @@ from .brains import Brain, DotBrain, OllamaBrain, RoutedBrain
 from .clips import ClipBank
 from .conversation import Conversation, marker_phrases
 from .engines import SpeechToText, TextToSpeech
+from .mlx_brain import DEFAULT_REPO, MlxBrain, MlxEngine, MlxRuntime
 from .server import build_app, default_detector
 from .session import Session
 from .testing import ToneSynth
+
+
+class SharedVoice:
+    """Lend synthesis to a connection. Only the server warms and closes the shared engine."""
+
+    def __init__(self, engine: TextToSpeech) -> None:
+        self._engine = engine
+
+    def synthesize(self, text: str) -> AsyncIterator[bytes]:
+        return self._engine.synthesize(text)
 
 
 def build_tts(name: str, voice: str) -> TextToSpeech:
@@ -58,8 +70,6 @@ def build_front(name: str, model: str | None) -> Brain:
         return LiveKitBrain(model or DEFAULT_MODEL)
     if name == "ollama":
         return OllamaBrain(model or "gemma3:4b")
-    from .mlx_brain import MlxBrain, MlxEngine
-
     return MlxBrain(MlxEngine(model) if model else None)
 
 
@@ -228,6 +238,11 @@ def main() -> None:
 
     tts = build_tts(args.tts, args.voice)
     clips = ClipBank()
+    runtime = (
+        MlxRuntime(MlxEngine(args.model or DEFAULT_REPO))
+        if args.stt == "apple" and args.brain == "front" and args.front == "mlx"
+        else None
+    )
 
     def factory(ws: web.WebSocketResponse) -> Session | Conversation:
         if args.stt == "none":  # transport and interruption tests: no ears, no brain
@@ -239,8 +254,8 @@ def main() -> None:
             ws.send_bytes,
             ws.send_str,
             stt=stt,
-            tts=tts,
-            brain=build_brain(args.brain, args.front, args.model),
+            tts=SharedVoice(tts),
+            brain=MlxBrain(runtime) if runtime else build_brain(args.brain, args.front, args.model),
             detector=default_detector(),
             clips=clips,
         )
@@ -254,13 +269,23 @@ def main() -> None:
             print("Loading the voice (the first time takes about half a minute)...", flush=True)
             await warm()
         await clips.prepare(tts, marker_phrases())
+        if runtime is not None:
+            await runtime.start()
         print(
             f"Dot voice is on {url} ({len(clips)} short sounds ready). Ctrl+C stops it.", flush=True
         )
         if args.open:
             webbrowser.open(url)
 
+    async def close_voice(_: web.Application) -> None:
+        if runtime is not None:
+            runtime.close()
+        close = getattr(tts, "aclose", None)
+        if close is not None:
+            await close()
+
     app.on_startup.append(announce)
+    app.on_cleanup.append(close_voice)
     serve(app, args.port)
 
 

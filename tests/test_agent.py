@@ -205,9 +205,12 @@ async def test_side_talk_stops_livekit_before_reply_scheduling() -> None:
     ctx, added = turn_context()
     with pytest.raises(StopResponse):
         await agent.on_user_turn_completed(ctx, user_message("Zeynep, suyu bana uzatır mısın?"))
+    with pytest.raises(StopResponse):
+        await agent.on_user_turn_completed(ctx, user_message("Evet, onu da."))
     assert not agent.said
     assert not added
     await agent.on_user_turn_completed(ctx, user_message("Dot, saat kaç?"))
+    await agent.on_user_turn_completed(ctx, user_message("Evet, onu da."))
 
 
 async def test_turn_completion_speaks_the_filler_and_injects_the_resume_note():

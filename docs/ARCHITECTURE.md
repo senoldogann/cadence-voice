@@ -55,7 +55,11 @@ The core never reads a clock, opens a socket or plays a sound. The same event st
 
 The listening rules in `locales/` distinguish cues that only suppress a brief listening sound from stronger evidence that should suppress an answer. LiveKit translates the latter into `StopResponse`. The default Gemini bridge checks the available transcript before first audio. With the optional name judge enabled, its verdict and timeout rules still govern name calls.
 
-The Mac loop can pause playback while Apple dictation resolves overlapping speech. It freezes the playback clock so the interruption note only includes words heard before the pause. A short affirmative or a clear aside resumes the queue. A correction discards it and receives a new answer. A standalone stop discards it silently. The transport-only session has no dictation and stops on confirmed speech.
+The Mac loop can hold playback after three consecutive 32 ms speech windows if at least one scores 0.9 or higher. Lower-confidence speech needs seven continuous windows (224 ms). If the sound dies away before confirmation, the next quiet window releases the hold without opening dictation. Confirmed speech keeps playback paused while Apple dictation resolves the overlap. It freezes the playback clock so the interruption note only includes words heard before the pause. A short affirmative or a clear aside resumes the queue. A correction discards it and receives a new answer. A standalone stop discards it silently. The transport-only session has no dictation and stops on confirmed speech.
+
+The local server owns the speech synthesizer and the default MLX model. Connections share one model worker and keep separate conversation histories and attention caches. During dictation, MLX can read an early prefix once. Final text replaces any mismatched tokens. A draft cannot enter the history until the turn is committed. A speech start on the wire coincides with the first synthesized audio chunk, so an abandoned draft never announces speech. The local Turkish assistant calculates simple whole-unit duration conversions directly and includes the result in conversation history.
+
+The coordinator remembers a clear Turkish aside for eight seconds. Only specific follow-up fragments can inherit it. They do not extend the deadline. The next ordinary request clears it, as does naming the assistant.
 
 ## Design decisions
 

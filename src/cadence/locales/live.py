@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from .room import CONTINUERS, PHYSICAL_REQUEST, REPORTED_SPEECH, STOP_REQUEST
+from .room import CONTINUERS, PHYSICAL_REQUEST, REPORTED_SPEECH, ROOM_FOLLOWUP, STOP_REQUEST
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +76,14 @@ class Listening:
         """Do not generate an audible answer to an aside or a request for quiet."""
         return (
             self.requests_silence(text) or self.calls_someone_else(text) or self.room_request(text)
+        )
+
+    def room_followup(self, text: str) -> bool:
+        """A fragment that may belong to a recent exchange with somebody in the room."""
+        return bool(
+            self.locale.startswith("tr")
+            and not self.names_assistant(text)
+            and _python_pattern(ROOM_FOLLOWUP).fullmatch(self._lower(text))
         )
 
     def room_request(self, text: str) -> bool:

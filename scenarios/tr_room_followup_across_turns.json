@@ -1,0 +1,31 @@
+{
+  "name": "tr_room_followup_across_turns",
+  "description": "A short follow-up stays with the person in the room until Dot is called.",
+  "locale": "tr",
+  "seed": 1,
+  "events": [
+    {"type": "user_speech_started", "t": 0.0},
+    {"type": "user_transcript", "t": 4.0, "text": "Selin, kapıyı kapatır mısın?", "final": true},
+    {"type": "user_speech_ended", "t": 4.2},
+    {"type": "user_turn_committed", "t": 4.3, "text": "Selin, kapıyı kapatır mısın?"},
+    {"type": "user_speech_started", "t": 5.0},
+    {"type": "user_transcript", "t": 6.0, "text": "Evet, onu da.", "final": true},
+    {"type": "user_speech_ended", "t": 6.1},
+    {"type": "user_turn_committed", "t": 6.2, "text": "Evet, onu da."},
+    {"type": "user_speech_started", "t": 7.0},
+    {"type": "user_speech_ended", "t": 8.0},
+    {"type": "user_turn_committed", "t": 8.1, "text": "Dot, devam eder misin?"},
+    {"type": "user_speech_started", "t": 8.5},
+    {"type": "user_speech_ended", "t": 9.0},
+    {"type": "user_turn_committed", "t": 9.1, "text": "Evet, onu da."}
+  ],
+  "expect": {
+    "counts": {
+      "backchannel": 0
+    },
+    "reasons": {
+      "side_talk": 2,
+      "room_followup": 2
+    }
+  }
+}

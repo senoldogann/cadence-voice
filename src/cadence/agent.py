@@ -54,7 +54,7 @@ from .events import (
     UserTurnCommitted,
     UserTurnLimitExceeded,
 )
-from .locales import Locale, get_locale, listening_for
+from .locales import Locale, get_locale
 from .markers import PRERENDERED_FUNCTIONS, MarkerFunction
 from .metrics import LatencyTracker, TurnLatency
 from .providers.build import Pipeline, build_pipeline, preload_plugins
@@ -133,11 +133,13 @@ class CadenceAgent(Agent):
         rt = self._rt
         text = new_message.text_content or ""
         try:
-            actions = rt.coordinator.handle(UserTurnCommitted(t=time.time(), text=text))
+            now = time.time()
+            quiet = rt.coordinator.stay_silent(now, text)
+            actions = rt.coordinator.handle(UserTurnCommitted(t=now, text=text))
         except Exception:
             log.exception("turn-taking decisions failed; replying without them")
             return
-        if listening_for(rt.locale).stay_silent(text):
+        if quiet:
             raise StopResponse()
         for action in actions:
             try:
