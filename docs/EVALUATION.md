@@ -13,6 +13,12 @@ On an M4 MacBook Air with 16 GB, alternate fresh Python processes for the previo
 
 Medians of three runs per language and loader, with the same models already downloaded, `HF_HUB_OFFLINE=1`, and the new marker cache populated. Background load varied, particularly during compilation. Concurrent readiness ranged from 5.529 to 7.448 s in English and 5.903 to 13.797 s in Turkish. A first run also synthesizes the markers. Startup times do not measure conversational latency.
 
+## Local draft reuse
+
+On the M4, compare with `9aee93b` using one warmed Gemma 3 4B worker at temperature zero. Alternate which version runs first for six English questions in separate sessions, all long enough to switch to fast pace. Fix the speech interval at 1.35 s, the final transcript at 20 ms after the pause and the remaining wait for commit at 160 ms. Disable fillers and openers. Count reply generations, excluding warm-up and prefix reads. With a test synthesizer that immediately emits a chunk, the median time from simulated speech end to the first speakable piece went from 708 to 670 ms. Five of six pairs improved. The previous loop started 12 generations and the new loop started six. Repeating with Pocket TTS English, median time to the first reply audio packet went from 747 to 724 ms. Four of six pairs improved and the generation counts were again 12 and six. This isolates a pace change, which does not happen on every turn.
+
+In a separate full-loop probe, `local/bench_loop_e2e.py` used virtual microphones, Apple dictation, Smart Turn and Pocket TTS. Five English questions with Samantha took nine MLX reply generations before and five after. Five Turkish turns with Yelda took seven before and five after. The probe ran during intermittent Swift builds and before the final check for an already decoded answer. Median simulated audible latency varied in opposite directions between languages (English 817 to 1,627 ms, Turkish 1,260 to 803 ms). These short runs establish no general end-to-end speedup or speech recognition accuracy improvement.
+
 ## Local Turkish overlap
 
 For a keyless check on macOS, run `uv run python -m cadence.local --port 18781` and then `uv run python local/bench_loop_e2e.py --port 18781`. The interruption metric ends at the playback pause request. It excludes the speaker fade and the time dictation needs to decide whether to resume. Count the first audio of a reply separately from any prerecorded opener.

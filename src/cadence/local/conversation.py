@@ -94,6 +94,7 @@ class _Turn:
 
     finals: list[str] = field(default_factory=list)
     primed: bool = False
+    final_received: bool = False
     finals_at_open: int = 0
     volatile: str = ""  # the open utterance, not final yet
     carried: str = ""  # an earlier try of this turn that was cancelled before it was heard
@@ -155,7 +156,6 @@ class Conversation:
         self._turn_taker: TurnTaker | None = None
         self._vad_events: list[VadEvent] = []
         self._fed_this_frame = False
-        self._turn_notes: list[str] = []
         self._turn_filler: list[str] = []
         self._underruns = 0
         self._committed = asyncio.Event()  # the end of the user's turn has been decided
@@ -300,6 +300,7 @@ class Conversation:
             return
         self._utterance_open = True
         self._turn.finals_at_open = len(self._turn.finals)
+        self._turn.final_received = False
         self._fed_this_frame = True
         for frame in self._preroll:
             await self._stt.feed(frame)
@@ -433,6 +434,7 @@ class Conversation:
                 self._brain.prime(turn.text())
                 turn.primed = True
             return
+        turn.final_received = True
         if transcript.text:
             turn.finals.append(transcript.text)
         turn.volatile = ""
@@ -459,7 +461,7 @@ class Conversation:
             and self._locale.is_question(text)
             and not self._coordinator.stay_silent(self._clock(), text)
         ):
-            await self._ensure_reply(text)
+            await self._draft_reply(text)
 
     async def _speculate(self, text: str) -> None:
         if not self._draft_allowed or self._utterance_open or text != self._turn.text():
@@ -470,7 +472,7 @@ class Conversation:
             or self._coordinator.stay_silent(self._clock(), text)
         ):
             return
-        await self._ensure_reply(text)
+        await self._draft_reply(text)
         if (
             self._turn_taker is None
             and len(text.split()) >= 3
@@ -508,15 +510,6 @@ class Conversation:
 
     async def _finish_turn(self, ended_at: float) -> None:
         text_now = self._turn.text()
-        if not text_now:
-            await self._wait_for_finals()  # nothing heard yet: dictation may still produce it
-            text_now = self._turn.text()
-        if not text_now:
-            if self._session.held and not self._session.waiting:
-                await self._session.resume()
-                await self._session.send(protocol.state("speaking"))
-            self._reset_turn()
-            return  # a noise, not a turn
         # Prepare an ordinary answer in parallel with dictation. Keep the speaker,
         # including opener clips, closed until the final words identify the listener.
         if (
@@ -525,10 +518,18 @@ class Conversation:
             and self._speculative
             and not self._coordinator.stay_silent(ended_at, text_now)
         ):
-            await self._ensure_reply(text_now)
-        if self._turn.volatile:
+            await self._draft_reply(text_now)
+        if not text_now or self._turn.volatile:
             await self._wait_for_finals()
-        final = self._turn.text() or text_now
+        final = self._turn.text()
+        if not final:
+            # Dictation can retract a partial result. Never revive the rejected words.
+            await self._take_back_reply()
+            if self._session.held and not self._session.waiting:
+                await self._session.resume()
+                await self._session.send(protocol.state("speaking"))
+            self._reset_turn()
+            return
         quiet = self._coordinator.stay_silent(ended_at, final)
         if self._session.held:
             if await self._keep_answer(ended_at, final):
@@ -555,19 +556,21 @@ class Conversation:
         self._first_audio_pending = True
         await self._session.send(protocol.state("thinking"))
         await self._act(actions)
-        self._turn_notes, self._pending_notes = self._pending_notes, []
+        notes, self._pending_notes = self._pending_notes, []
+        if self._pace_hint:
+            notes.append(self._pace_hint)
         self._turn_filler, self._pending_filler = self._pending_filler, []
         self._mark("finals_in")
-        await self._ensure_reply(final)
+        await self._ensure_reply(final, notes)
         self._committed.set()
         self._reset_turn()
 
     async def _wait_for_finals(self) -> None:
         """Until the dictation has nothing left to finalize (it follows the voice by about 200 ms).
-        With no text at all it waits the same short time, then gives up: a noise, not a turn."""
+        An explicit empty final retracts the partial text and ends the wait immediately."""
         deadline = self._clock() + _FINALS_TIMEOUT_S
         while (left := deadline - self._clock()) > 0:
-            if self._turn.text() and not self._turn.volatile:
+            if self._turn.final_received and not self._turn.volatile:
                 return
             self._transcript_event.clear()
             with contextlib.suppress(TimeoutError):
@@ -591,9 +594,11 @@ class Conversation:
                 case Opener(text=text):
                     if self._clock() - self._backchannel_at < _AFTER_BACKCHANNEL_S:
                         continue  # a "hı hı" just played: a second sound on top of it is noise
-                    # A second-long opener queues ahead of an answer that may already be ready.
                     pcm = self._clips.get(text)
-                    if pcm is None or len(pcm) > 2 * protocol.SPEAKER_RATE * 0.4:
+                    if (
+                        pcm is None
+                        or len(pcm) > 2 * protocol.SPEAKER_RATE * self._opener_budget_s()
+                    ):
                         continue
                     if await self._clip(text, self._cfg.opener_volume) and self._turn_ended_at:
                         self.opener_ms.append((self._clock() - self._turn_ended_at) * 1000)
@@ -606,6 +611,19 @@ class Conversation:
                     self._pace_hint = hint
                 case _:
                     pass
+
+    def _opener_budget_s(self) -> float:
+        """Fit a whole clip into the silence left after endpointing and dictation."""
+        if isinstance(self._brain, MlxBrain) and self._brain.draft_ready:
+            return 0.0
+        expected = self._coordinator.expected_latency_s()
+        if self._turn_ended_at is None or (expected is None and not self._reply_alive):
+            return 0.4
+        if expected is None:
+            # A draft is already running on a cold turn. Protect the fast-reply window.
+            expected = self._cfg.opener_latency_trigger_s
+        elapsed = self._clock() - self._turn_ended_at
+        return min(0.4, max(0.0, expected - elapsed))
 
     async def _clip(self, text: str, volume: float) -> bool:
         pcm = self._clips.get(text)
@@ -620,16 +638,18 @@ class Conversation:
 
     # --- the reply ---------------------------------------------------------------------------
 
-    def _current_notes(self) -> list[str]:
-        return [*self._turn_notes, *([self._pace_hint] if self._pace_hint else [])]
+    async def _draft_reply(self, text: str) -> None:
+        """Predict the hint at the detector's deadline. Resume notes last one turn only."""
+        deadline = self._pause_at + self._detector.end_silence_s - self._detector.pause_silence_s
+        hint = self._coordinator.preview_pace_hint(deadline, text)
+        if hint is None:
+            hint = self._pace_hint
+        await self._ensure_reply(text, [hint] if hint else [])
 
-    async def _ensure_reply(self, text: str) -> None:
-        """Start the reply to ``text`` unless it is already running (or done) for these notes."""
-        if self._started != (text, tuple(self._current_notes())):
-            await self._start_reply(text)
-
-    async def _start_reply(self, text: str) -> None:
-        notes = self._current_notes()
+    async def _ensure_reply(self, text: str, notes: list[str]) -> None:
+        """Reuse only an exact match, including any new instructions at commit."""
+        if self._started == (text, tuple(notes)):
+            return
         self._started = (text, tuple(notes))
         self._reply_text = text
         self._coordinator.handle(AgentStateChanged(t=self._clock(), state="thinking"))
