@@ -268,6 +268,89 @@ async def test_a_final_text_that_differs_replaces_the_speculated_reply() -> None
     await conversation.aclose()
 
 
+async def test_a_held_pause_starts_the_answer_before_the_turn_is_decided(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Smart Turn holds the turn open, but the answer is thought up during the wait."""
+    monkeypatch.setattr(conversation_module, "_KEEP_WARM_S", 3600.0)
+
+    stt = FakeSTT(["yarın hava nasıl olacak"])
+    engine = FakeEngine(["Güneşli olacak."])
+    brain = MlxBrain(engine, copy=voice_tr.LOCAL)
+    conversation, wire, _ = build(stt, brain, [SPEECH] * 8 + [QUIET] * 40)
+    conversation.use_turn_judge(lambda _: 0.6)  # complete, not sure: the pause is held
+    await conversation.start()
+    warmed = len(engine.fed)  # the persona read at start-up
+    await feed(conversation, 8 + 10)  # 384 ms of quiet: the turn is still held open
+    await until(lambda: sum(1 for n in engine.fed[warmed:] if n > 2) == 1)  # thinking already
+    assert not conversation._committed.is_set()
+    assert wire.count("audio") == 0  # and nothing is said before the turn is decided
+    await feed(conversation, 40)  # the fallback ends the turn
+    await until(lambda: wire.count("audio") >= 1)
+    assert conversation._committed.is_set()
+    assert sum(1 for n in engine.fed[warmed:] if n > 2) == 1  # one draft, reused at the commit
+    await conversation.aclose()
+
+
+async def test_a_held_pause_whose_words_end_a_sentence_starts_the_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Smart Turn can miss a finished line; the dictation's question mark is the second voice."""
+    monkeypatch.setattr(conversation_module, "_KEEP_WARM_S", 3600.0)
+
+    stt = FakeSTT(["yarın hava nasıl olacak?"])
+    engine = FakeEngine(["Güneşli olacak."])
+    brain = MlxBrain(engine, copy=voice_tr.LOCAL)
+    conversation, wire, _ = build(stt, brain, [SPEECH] * 8 + [QUIET] * 40)
+    conversation.use_turn_judge(lambda _: 0.02)  # the model says unfinished
+    await conversation.start()
+    warmed = len(engine.fed)
+    await feed(conversation, 8 + 14)  # 448 ms of quiet: held, and already thinking
+    await until(lambda: sum(1 for n in engine.fed[warmed:] if n > 2) == 1)
+    assert not conversation._committed.is_set()
+    assert wire.count("audio") == 0
+    await feed(conversation, 8)  # 704 ms: the finished words end the turn before the fallback
+    await until(lambda: wire.count("audio") >= 1)
+    assert conversation._committed.is_set()
+    assert (
+        sum(1 for n in engine.fed[warmed:] if n > 2) == 1
+    )  # the draft is the reply, not a second try
+    await conversation.aclose()
+
+
+async def test_a_finished_line_shortens_the_pause_even_when_dictation_was_first() -> None:
+    """The final words often arrive while the pause is still being judged; both orders count."""
+
+    stt = FakeSTT(["yarın hava nasıl olacak?"], delay=0.0)
+    brain = FakeBrain("Güneşli.")
+    conversation, _, _ = build(stt, brain, [SPEECH] * 8 + [QUIET] * 40)
+    conversation.use_turn_judge(lambda _: (time.sleep(0.05), 0.02)[1])  # the words land first
+    await conversation.start()
+    await feed(conversation, 8 + 20)  # 640 ms of quiet: 600 is enough, 1.2 s is not
+    await until(lambda: conversation._committed.is_set())
+    await conversation.aclose()
+
+
+async def test_a_held_pause_without_a_finished_line_waits_without_thinking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(conversation_module, "_KEEP_WARM_S", 3600.0)
+    stt = FakeSTT(["yarın hava nasıl olacak"])
+    engine = FakeEngine(["Güneşli olacak."])
+    brain = MlxBrain(engine, copy=voice_tr.LOCAL)
+    conversation, wire, _ = build(stt, brain, [SPEECH] * 8 + [QUIET] * 40)
+    conversation.use_turn_judge(lambda _: 0.02)
+    await conversation.start()
+    warmed = len(engine.fed)
+    await feed(conversation, 8 + 30)  # 960 ms of quiet, the turn still open
+    assert len(engine.fed) == warmed  # no words to answer yet
+    assert wire.count("audio") == 0
+    await feed(conversation, 10)
+    await until(lambda: wire.count("audio") >= 1)
+    assert sum(1 for n in engine.fed[warmed:] if n > 2) == 1
+    await conversation.aclose()
+
+
 async def test_a_final_text_that_says_the_same_does_not_restart_the_reply() -> None:
     stt = FakeSTT(["yarın hava nasıl olacak"], volatile="yarın hava nasıl olacak")
     brain = FakeBrain("Bakıyorum.")

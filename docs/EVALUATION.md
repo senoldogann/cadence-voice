@@ -19,6 +19,17 @@ On the M4, compare with `9aee93b` using one warmed Gemma 3 4B worker at temperat
 
 In a separate full-loop probe, `local/bench_loop_e2e.py` used virtual microphones, Apple dictation, Smart Turn and Pocket TTS. Five English questions with Samantha took nine MLX reply generations before and five after. Five Turkish turns with Yelda took seven before and five after. The probe ran during intermittent Swift builds and before the final check for an already decoded answer. Median simulated audible latency varied in opposite directions between languages (English 817 to 1,627 ms, Turkish 1,260 to 803 ms). These short runs establish no general end-to-end speedup or speech recognition accuracy improvement.
 
+## Local thinking during a held pause
+
+When Smart Turn is not sure a pause ends the turn, the local loop keeps the turn open for 1.2 s of quiet. On 2026-12-14, four English lines through the virtual microphone showed three of seven turns committing at 1.216 s, with the brain waiting until then, so the reply became audible 1.6 to 1.9 s after the line ended. Two changes were made, both in `local/conversation.py`:
+
+- **The answer is thought up during the wait.** When the pause already sounds complete (P >= 0.5) or the dictation ends the line with a full stop, question mark or exclamation, the brain starts on the final words while the turn is still open. Nothing is played before the commit (`_pieces` waits on the committed event) and a speaker who goes on takes the draft back. The draft keeps the current pace hint: at a held pause no pace is measured at the commit, and the projected hint `_draft_reply` computes for an ordinary pause reads the quiet as speech and invents a change the commit never announces, which had thrown the draft away.
+- **A pause whose words end a sentence is over after 600 ms, not 1.2 s.** The acoustic score alone is not enough for this: in the mid-pause probe a comma reached P 0.78, and shortening on P cut into 1 of 4 sentences. Only the dictation's sentence punctuation shortens the pause; a comma or no punctuation keeps the full quiet.
+
+Same four English lines, virtual microphone (Samantha), one session each, on the M4: the reply's first sound came a median of 1004 ms after the line ended (p95 1487, 654-1487). The commit before (`54ee2c8`) gave a median of 1209 ms (p95 1971) on a quieter machine (load 3.4 against 12.5-15.4), so the two runs are not a controlled pair; the stage marks are. The held turns committed at 608 ms instead of 1216. Five new tests cover the draft during a held pause, its reuse at the commit, the shortened pause in both orders (the final words often arrive while the pause is still being judged), and the rule that an unfinished line with no punctuation waits without thinking.
+
+`local/probe_midpause.py --port` against the new loop, one run per pause: 0 early replies on 4 sentences at 600 ms of pause and 0 of 4 at 1000 ms; a listening clip played during 2 of 4 pauses at both lengths. Earlier runs of the same probe on the loop before these changes had 0 of 4 early replies at both lengths, so the guard is unchanged in these runs, not proven better.
+
 ## Local Turkish overlap
 
 For a keyless check on macOS, run `uv run python -m cadence.local --port 18781` and then `uv run python local/bench_loop_e2e.py --port 18781`. The interruption metric ends at the playback pause request. It excludes the speaker fade and the time dictation needs to decide whether to resume. Count the first audio of a reply separately from any prerecorded opener.
