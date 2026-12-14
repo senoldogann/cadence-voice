@@ -207,7 +207,11 @@ async def test_exact_durations_keep_context_and_leave_other_questions_to_the_mod
 async def test_a_copy_of_your_own_is_spoken_with_and_has_no_turkish_shortcuts() -> None:
     engine = FakeEngine(["Hi.", "Sixty minutes."])  # the first is read at the warm-up
     copy = LocalCopy(
-        persona="You are Aria.", warmup="Hello", note="(Note: {notes})", exact_answer=None
+        persona="You are Aria.",
+        warmup="Hello",
+        note="(Note: {notes})",
+        exact_answer=None,
+        openers=("well",),
     )
     brain = MlxBrain(engine, copy=copy)
     try:

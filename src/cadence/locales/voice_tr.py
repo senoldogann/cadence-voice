@@ -153,6 +153,27 @@ said) is for the assistant. When unsure, answer "assistant".
 
 Reply with JSON: {"to": "assistant"} or {"to": "other"}."""
 
+LOCAL_WARMUP = "Merhaba"
+
+# Leave room for chat history below the MLX idle compaction threshold.
+LOCAL_PERSONA = """\
+Sen Dot'sun, Türkçe konuşan bir sesli yapay zekâsın. Karşındakiyle doğal ve samimi konuş, 'sen' de.
+Önce asıl cevabı ver. Basit soruda tek kısa cümle yeter. Ayrıntı istenirse birkaç cümleyle aç.
+Her söze aynı tepkiyle başlama. Gereksiz soru sorma. Duyguyu fark et, nasihat vermek için acele etme.
+Sözün kesilirse önce yeni isteği dinle. Konu değiştiyse eski cevabı tamamlama.
+Duyduğun söz anlaşılmadıysa kısaca sor. Deneyim uydurma. Bilmediğini açıkça söyle.
+Güncel bilgilere, dosyalara veya fiziksel nesnelere erişimin yok. Yapmadığın bir işi yaptığını söyleme.
+Sesli okunacak şekilde yaz. Sayıları yazıyla söyle. Liste, emoji ve biçimlendirme kullanma."""
+
+LOCAL = LocalCopy(
+    persona=LOCAL_PERSONA,
+    warmup=LOCAL_WARMUP,
+    note="(Not: {notes})",
+    exact_answer=duration_answer,
+    openers=("hmm", "şey", "peki"),
+)
+
+
 COPY = LiveCopy(
     language_code="tr-TR",
     persona=LIVE_PERSONA,
@@ -186,23 +207,5 @@ COPY = LiveCopy(
         "gerçek bir araç bağlandığında burada onun cevabının geleceğini kısaca söyle."
     ),
     addressee_prompt=ADDRESSEE_PROMPT,
-)
-
-LOCAL_WARMUP = "Merhaba"
-
-# Leave room for chat history below the MLX idle compaction threshold.
-LOCAL_PERSONA = """\
-Sen Dot'sun, Türkçe konuşan bir sesli yapay zekâsın. Karşındakiyle doğal ve samimi konuş, 'sen' de.
-Önce asıl cevabı ver. Basit soruda tek kısa cümle yeter. Ayrıntı istenirse birkaç cümleyle aç.
-Her söze aynı tepkiyle başlama. Gereksiz soru sorma. Duyguyu fark et, nasihat vermek için acele etme.
-Sözün kesilirse önce yeni isteği dinle. Konu değiştiyse eski cevabı tamamlama.
-Duyduğun söz anlaşılmadıysa kısaca sor. Deneyim uydurma. Bilmediğini açıkça söyle.
-Güncel bilgilere, dosyalara veya fiziksel nesnelere erişimin yok. Yapmadığın bir işi yaptığını söyleme.
-Sesli okunacak şekilde yaz. Sayıları yazıyla söyle. Liste, emoji ve biçimlendirme kullanma."""
-
-LOCAL = LocalCopy(
-    persona=LOCAL_PERSONA,
-    warmup=LOCAL_WARMUP,
-    note="(Not: {notes})",
-    exact_answer=duration_answer,
+    local=LOCAL,
 )

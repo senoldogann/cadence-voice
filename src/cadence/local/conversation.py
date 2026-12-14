@@ -39,9 +39,9 @@ from ..events import (
     UserTranscript,
     UserTurnCommitted,
 )
-from ..locales import TURKISH, listening_for
+from ..locales import get_locale, listening_for, voice_tr
 from ..locales.base import Locale
-from ..locales.live import Listening
+from ..locales.live import Listening, LocalCopy
 from ..markers import PRERENDERED_FUNCTIONS, MarkerFunction
 from ..settings import Settings
 from . import protocol
@@ -74,16 +74,17 @@ def local_settings() -> Settings:
     )
 
 
-def local_locale() -> Locale:
-    """Turkish, with openers that cannot be wrong: "evet" before the answer to "how are you?"
-    was one of the odd reactions heard on the first live try."""
-    markers = {**TURKISH.markers, MarkerFunction.OPENER: ("hmm", "şey", "peki")}
-    return dataclasses.replace(TURKISH, markers=markers)
+def local_locale(language_code: str, local: LocalCopy) -> Locale:
+    """The core's language for ``language_code``, opening answers only with ``local.openers``:
+    "evet" before the answer to "how are you?" was one of the odd reactions heard on the first
+    live try."""
+    base = get_locale(language_code)
+    markers = {**base.markers, MarkerFunction.OPENER: local.openers}
+    return dataclasses.replace(base, markers=markers)
 
 
-def marker_phrases(locale: Locale | None = None) -> list[str]:
+def marker_phrases(locale: Locale) -> list[str]:
     """Every phrase that is played from a pre-rendered clip: backchannels and openers."""
-    locale = locale or local_locale()
     return [p for f in PRERENDERED_FUNCTIONS for p in locale.markers[f]]
 
 
@@ -130,7 +131,7 @@ class Conversation:
         self._clips = clips if clips is not None else ClipBank()
         self._cfg = settings or local_settings()
         self._speculative = speculative
-        self._locale = locale or local_locale()
+        self._locale = locale or local_locale(voice_tr.COPY.language_code, voice_tr.LOCAL)
         self._listening = listening or listening_for(self._locale)
         self._coordinator = TurnCoordinator(
             self._cfg,

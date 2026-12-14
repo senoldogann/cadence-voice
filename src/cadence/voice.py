@@ -3,13 +3,18 @@
     from cadence import VoiceAgent
     from cadence.locales import voice_en           # or voice_tr, or a LiveCopy of your own
 
+    VoiceAgent.local(voice_en.COPY).run(port=8780)  # free, on this Mac: http://127.0.0.1:8780
+
     async def work(request: str) -> str:            # your app does the real work
         return await my_app.answer(request)
 
-    VoiceAgent(voice_en.COPY, work=work).run(port=8780)   # page on http://127.0.0.1:8780
+    VoiceAgent(voice_en.COPY, work=work).run(port=8780)   # Gemini Live (a key; audio to Google)
 
-Or inside an aiohttp app you already have: ``VoiceAgent(copy, work=work).mount(app, "/voice")``,
-and in your own page ``<script src="/voice/static/cadence-voice.js">`` (docs/INTEGRATION.md).
+``VoiceAgent.local`` needs no key and sends nothing anywhere (Apple silicon: Apple dictation,
+Gemma 3 4B on MLX, Pocket TTS; ``cadence.local.agent``). ``VoiceAgent(...)``, also spelled
+``VoiceAgent.gemini(...)``, is Gemini Live. Both serve the same page and protocol. Inside an
+aiohttp app you already have: ``agent.mount(app, "/voice")``, and in your own page
+``<script src="/voice/static/cadence-voice.js">`` (docs/INTEGRATION.md).
 
 What it brings, measured in docs/LOCAL_VOICE.md: Gemini Live speech to speech; a local speech
 gate (Silero) so coughs and clicks do not cut the voice; Smart Turn so a pause to think is not
@@ -26,6 +31,7 @@ import logging
 import webbrowser
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from aiohttp import web
 
@@ -38,8 +44,11 @@ from .local.gemini_live import (
     WorkHandler,
     load_turn_judge,
 )
-from .local.server import AUTH_TIMEOUT_S, Authenticate, Authorize, build_app
+from .local.server import AUTH_TIMEOUT_S, Authenticate, Authorize, SessionFactory, build_app
 from .locales.live import LiveCopy
+
+if TYPE_CHECKING:
+    from .local.agent import LocalVoiceAgent
 
 log = logging.getLogger("cadence.voice")
 
@@ -71,6 +80,63 @@ def as_handler(work: Work) -> WorkHandler:
         return await simple(request)
 
     return handler
+
+
+def serve_app(
+    factory: SessionFactory,
+    load: Callable[[], Awaitable[None]],
+    close: Callable[[], Awaitable[None]],
+    *,
+    test_controls: bool,
+    allowed_origins: tuple[str, ...],
+    authorize: Authorize | None,
+    authenticate: Authenticate | None,
+    auth_timeout: float,
+) -> web.Application:
+    """The page, the client and the session socket, with ``load`` at startup and ``close`` at
+    cleanup: what every engine's ``app()`` is."""
+
+    async def on_startup(_: web.Application) -> None:
+        await load()
+
+    async def on_cleanup(_: web.Application) -> None:
+        await close()
+
+    app = build_app(
+        factory,
+        test_controls=test_controls,
+        allowed_origins=allowed_origins,
+        authorize=authorize,
+        authenticate=authenticate,
+        auth_timeout=auth_timeout,
+    )
+    app.on_startup.append(on_startup)
+    app.on_cleanup.append(on_cleanup)
+    return app
+
+
+def mount_app(parent: web.Application, prefix: str, app: web.Application) -> None:
+    """Serve ``app`` under ``prefix`` of an aiohttp app that already runs."""
+    prefix = "/" + prefix.strip("/")
+
+    async def to_folder(_: web.Request) -> web.StreamResponse:
+        raise web.HTTPFound(prefix + "/")  # the page's relative links need the slash
+
+    parent.router.add_get(prefix, to_folder)
+    parent.add_subapp(prefix + "/", app)
+
+
+def run_app(app: web.Application, host: str, port: int, open_page: bool) -> None:
+    """Serve ``app`` until Ctrl+C, saying where."""
+    url = f"http://{host}:{port}"
+
+    async def announce(_: web.Application) -> None:
+        print(f"Voice is on {url}. Ctrl+C stops it.", flush=True)
+        if open_page:
+            webbrowser.open(url)
+
+    app.on_startup.append(announce)
+    web.run_app(app, host=host, port=port, print=None)
 
 
 @dataclass
@@ -168,43 +234,89 @@ class VoiceAgent:
         def factory(ws: web.WebSocketResponse) -> GeminiLiveConversation:
             return self.conversation(ws.send_bytes, ws.send_str, ws.get("voice"))
 
-        async def load(_: web.Application) -> None:
-            await self.load()
-
-        async def close(_: web.Application) -> None:
-            await self.aclose()
-
-        app = build_app(
+        return serve_app(
             factory,
+            self.load,
+            self.aclose,
             test_controls=test_controls,
-            allowed_origins=self.allowed_origins,
+            allowed_origins=tuple(self.allowed_origins),
             authorize=self.authorize,
             authenticate=self.authenticate,
             auth_timeout=self.auth_timeout,
         )
-        app.on_startup.append(load)
-        app.on_cleanup.append(close)
-        return app
 
     def mount(self, parent: web.Application, prefix: str = "/voice") -> None:
         """Serve the voice under ``prefix`` of an aiohttp app you already run."""
-        prefix = "/" + prefix.strip("/")
-
-        async def to_folder(_: web.Request) -> web.StreamResponse:
-            raise web.HTTPFound(prefix + "/")  # the page's relative links need the slash
-
-        parent.router.add_get(prefix, to_folder)
-        parent.add_subapp(prefix + "/", self.app())
+        mount_app(parent, prefix, self.app())
 
     def run(self, *, host: str = "127.0.0.1", port: int = 8780, open_page: bool = False) -> None:
         """Serve until Ctrl+C."""
-        app = self.app()
-        url = f"http://{host}:{port}"
+        run_app(self.app(), host, port, open_page)
 
-        async def announce(_: web.Application) -> None:
-            print(f"Voice is on {url}. Ctrl+C stops it.", flush=True)
-            if open_page:
-                webbrowser.open(url)
+    @classmethod
+    def local(
+        cls,
+        copy: LiveCopy,
+        *,
+        model: str | None = None,
+        voice: str | None = None,
+        smart_turn: bool = True,
+        allowed_origins: Iterable[str] = (),
+        authorize: Authorize | None = None,
+        authenticate: Authenticate | None = None,
+        auth_timeout: float = AUTH_TIMEOUT_S,
+    ) -> LocalVoiceAgent:
+        """The free engine, all on this Mac: Apple dictation, Gemma 3 4B on MLX, Pocket TTS.
 
-        app.on_startup.append(announce)
-        web.run_app(app, host=host, port=port, print=None)
+        ``copy`` must carry ``local`` (``voice_tr.COPY`` and ``voice_en.COPY`` do), and its
+        ``language_code`` must be Turkish or English. ``model`` is an MLX chat model repo
+        (``None``: Gemma 3 4B, 4-bit); ``voice`` a Pocket voice of that language (``None``:
+        ``female_1`` in Turkish, ``alba`` in English). The rest is as for ``VoiceAgent``.
+        """
+        from .local.agent import LocalVoiceAgent
+        from .local.mlx_brain import DEFAULT_REPO
+
+        return LocalVoiceAgent(
+            copy,
+            model=model or DEFAULT_REPO,
+            voice=voice,
+            smart_turn=smart_turn,
+            allowed_origins=tuple(allowed_origins),
+            authorize=authorize,
+            authenticate=authenticate,
+            auth_timeout=auth_timeout,
+        )
+
+    @classmethod
+    def gemini(
+        cls,
+        copy: LiveCopy,
+        *,
+        work: Work | None = None,
+        voices: tuple[str, ...] = DEFAULT_VOICES,
+        voice: str | None = None,
+        model: str = DEFAULT_MODEL,
+        smart_turn: bool = True,
+        api_key: str | None = None,
+        allowed_origins: Iterable[str] = (),
+        authorize: Authorize | None = None,
+        authenticate: Authenticate | None = None,
+        auth_timeout: float = AUTH_TIMEOUT_S,
+        addressee_judge: bool | None = None,
+    ) -> VoiceAgent:
+        """Gemini Live, the same as ``VoiceAgent(copy, ...)``: named for symmetry with
+        ``local``. The microphone audio goes to Google."""
+        return cls(
+            copy,
+            work=work,
+            voices=voices,
+            voice=voice,
+            model=model,
+            smart_turn=smart_turn,
+            api_key=api_key,
+            allowed_origins=allowed_origins,
+            authorize=authorize,
+            authenticate=authenticate,
+            auth_timeout=auth_timeout,
+            addressee_judge=addressee_judge,
+        )

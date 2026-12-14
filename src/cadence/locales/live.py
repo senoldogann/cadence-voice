@@ -178,6 +178,9 @@ class LocalCopy:
     note: str  # wraps notes to the model that are not to be spoken; ``{notes}`` is replaced
     # Answers that need no model (Turkish duration arithmetic): the text, or ``None``.
     exact_answer: Callable[[str], str | None] | None
+    # The short sounds that may open an answer while it is being made ("hmm"); only ones that
+    # cannot be wrong before any answer ("evet" before "how are you?" was).
+    openers: tuple[str, ...]
 
     def with_notes(self, user_text: str, notes: Sequence[str]) -> str:
         """The user's turn as the model reads it, with the notes after it."""
@@ -190,6 +193,8 @@ class LocalCopy:
             raise ValueError("LocalCopy.note must contain {notes}")
         if not self.persona.strip() or not self.warmup.strip():
             raise ValueError("LocalCopy.persona and LocalCopy.warmup must not be empty")
+        if not self.openers:
+            raise ValueError("LocalCopy.openers needs one sound at least")
 
 
 NO_LISTENING_RULES = Listening(
@@ -248,6 +253,9 @@ class LiveCopy:
     # Said for ``{name}`` when ``listening.names`` is empty, and between two names.
     addressee_unnamed: str = "the assistant"
     addressee_or: str = " or "
+    # What the small model on the device is told (``VoiceAgent.local``). ``None``: this copy has
+    # no local persona, and the local engine refuses it rather than speak with another one.
+    local: LocalCopy | None = None
 
     @property
     def judge_prompt(self) -> str:

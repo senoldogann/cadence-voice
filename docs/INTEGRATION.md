@@ -1,12 +1,34 @@
 # Putting the voice into your project
 
-One class on the server, one script in the page. Your project does the real work; Cadence does the talking: Gemini Live speech to speech, coughs and clicks that do not cut the voice (a local Silero speech gate), pauses to think that are not taken for the end of a turn (Smart Turn), a soft hand-over when the user cuts in and a seamless resume when it was only a "hı hı", listening sounds within a quarter second, short progress lines instead of silence while your work runs, and keeping out of talk that is not for it. The numbers behind each are in [LOCAL_VOICE.md](LOCAL_VOICE.md).
+One class on the server, one script in the page, in Turkish or English. Two engines serve the same page and protocol:
+
+| | `VoiceAgent.local(copy)` | `VoiceAgent(copy, work=...)` (also `VoiceAgent.gemini`) |
+|---|---|---|
+| Speech | Apple on-device dictation, Gemma 3 4B on MLX, Pocket TTS | Gemini Live speech to speech |
+| Costs, sends | nothing; no key, no audio or text leaves the Mac | a `GEMINI_API_KEY`; the microphone audio goes to Google |
+| Runs on | Apple silicon and macOS 26; tried on a 16 GB M4 | any machine with Python 3.11+ |
+| Your `work` | not yet: it talks only | yes, with progress lines while it runs |
+| Extra | `local` | `voice` |
+
+```python
+from cadence import VoiceAgent
+from cadence.locales import voice_en  # or voice_tr, or a LiveCopy of your own
+
+VoiceAgent.local(voice_en.COPY).run(port=8780)  # free and on this Mac: http://127.0.0.1:8780
+```
+
+The local engine takes its language from `copy.language_code` (Turkish or English; another raises `ValueError`) and what the small model is told from `copy.local`, a `LocalCopy`: `persona`, the `warmup` line its attention cache is primed with, the `note` that carries what the core noticed (`{notes}`), an optional `exact_answer` shortcut, and the `openers` it may start an answer with. A copy without `local` is refused rather than given Dot's persona. `VoiceAgent.local(copy, model=..., voice=...)` picks another MLX chat model or Pocket voice (Turkish `female_1`..`3`, `male_1`..`3`; English `alba` by default). The first start downloads gemma3 4B (3.4 GB) and the Pocket voice into the Hugging Face cache and compiles the dictation helper with `swiftc`. The first time a dictation language is used, macOS may download its speech model (Keyboard > Dictation in the system preferences). The English voice was measured once and an English conversation has not been tried with a real microphone ([EVALUATION.md](EVALUATION.md)). From a checkout: `python -m cadence.local --lang en --open`.
+
+The rest of this page is about the Gemini engine unless it says otherwise; `mount`, the page script, `allowed_origins`, `authorize` and `authenticate` work the same for both.
+
+Your project does the real work; Cadence does the talking: Gemini Live speech to speech, coughs and clicks that do not cut the voice (a local Silero speech gate), pauses to think that are not taken for the end of a turn (Smart Turn), a soft hand-over when the user cuts in and a seamless resume when it was only a "hı hı", listening sounds within a quarter second, short progress lines instead of silence while your work runs, and keeping out of talk that is not for it. The numbers behind each are in [LOCAL_VOICE.md](LOCAL_VOICE.md).
 
 ## Install
 
 ```bash
 uv add --editable ../cadence-voice --extra voice               # a uv project next to this repository
 pip install -e "../cadence-voice[voice]"                      # or with pip
+pip install -e "../cadence-voice[local]"                      # the local engine (Apple silicon)
 ```
 
 The `voice` extra is 16 packages, 117 MB installed (aiohttp, numpy, onnxruntime, python-dotenv). No LiveKit, torch or transformers. It needs `GEMINI_API_KEY` (a free-tier key works; on the free tier Google may use the audio to improve its products). The microphone audio goes to Google; by default nothing else does. The addressee judge is opt-in (off by default; it was right but usually too late to drop an answer, see [EVALUATION.md](EVALUATION.md)): only with `VoiceAgent(..., addressee_judge=True)`, or `CADENCE_ADDRESSEE_JUDGE=on` with `addressee_judge` left at its default `None`, do each line that opens with one word and a comma ("Emir, ...") and the last 4 lines of the conversation, your assistant's replies included (they can hold what your `work` returned: mail, calendar entries), also go as text to `gemini-3.5-flash-lite` on the same key.

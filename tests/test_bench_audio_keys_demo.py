@@ -315,7 +315,9 @@ def test_demo_work_says_on_startup_that_the_demo_tool_is_on(
         asyncio.run(app.on_startup[-1](app))  # the announcement, without serving
 
     monkeypatch.setattr(voice, "serve", serve)
-    voice.run_gemini(18999, None, open_page=False, to_dot=False, demo=demo)
+    from cadence.locales import voice_tr
+
+    voice.run_gemini(voice_tr.COPY, 18999, None, open_page=False, to_dot=False, demo=demo)
     out = capsys.readouterr().out
     assert "is on http://127.0.0.1:18999" in out
     assert ("Demo tool is on" in out) is demo

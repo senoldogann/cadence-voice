@@ -28,7 +28,7 @@ _SILENCE_BURST = bytes(2 * 16 * 240)  # 240 ms of 16 kHz s16le zeros: past the 2
 
 
 class AppleSpeechToText:
-    """On-device Turkish (or another locale) dictation through ``cadence_stt --mode cycle``."""
+    """On-device dictation in ``locale`` ("tr-TR", "en-US") through ``cadence_stt --mode cycle``."""
 
     def __init__(self, locale: str = "tr-TR", *, silence_ms: int = 200) -> None:
         self._locale = locale
@@ -36,6 +36,7 @@ class AppleSpeechToText:
         self._process: asyncio.subprocess.Process | None = None
         self._queue: asyncio.Queue[Transcript | None] = asyncio.Queue()
         self._reader: asyncio.Task[None] | None = None
+        self._errors: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
         binary = await asyncio.to_thread(helper_path, "cadence_stt")
@@ -48,12 +49,40 @@ class AppleSpeechToText:
             str(self._silence_ms),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
         )
         assert self._process.stdout is not None
+        assert self._process.stderr is not None
         ready = asyncio.Event()
         self._reader = asyncio.create_task(self._read(self._process.stdout, ready))
-        await asyncio.wait_for(ready.wait(), _READY_TIMEOUT_S)
+        waiting = asyncio.create_task(ready.wait())
+        exited = asyncio.create_task(self._process.wait())
+        done, _ = await asyncio.wait(
+            {waiting, exited}, timeout=_READY_TIMEOUT_S, return_when=asyncio.FIRST_COMPLETED
+        )
+        waiting.cancel()
+        if waiting in done:
+            exited.cancel()
+            self._errors = asyncio.create_task(self._drain(self._process.stderr))
+            return
+        # It quit (an unsupported language, speech assets it could not install) or never got
+        # ready: say why instead of waiting on a recognizer that is not there.
+        if exited in done:
+            reason = (await self._process.stderr.read()).decode(errors="replace").strip()
+        else:
+            exited.cancel()
+            reason = f"not ready after {_READY_TIMEOUT_S:.0f} s"
+        await self.aclose()
+        raise RuntimeError(
+            f"Apple dictation for {self._locale!r} did not start: {reason or 'no message'}"
+            " (the first start of a language downloads its speech model; System Settings >"
+            " General > Keyboard > Dictation lists the languages)"
+        )
+
+    async def _drain(self, stream: asyncio.StreamReader) -> None:
+        """The helper's own complaints, once it runs, go to the log (never a transcript)."""
+        async for line in stream:
+            log.warning("dictation helper: %s", line.decode(errors="replace").rstrip())
 
     async def _read(self, stream: asyncio.StreamReader, ready: asyncio.Event) -> None:
         async for line in stream:
@@ -90,8 +119,9 @@ class AppleSpeechToText:
         process, self._process = self._process, None
         if process is not None and process.stdin is not None:
             process.stdin.close()
-        if self._reader is not None:
-            self._reader.cancel()
+        for task in (self._reader, self._errors):
+            if task is not None:
+                task.cancel()
         if process is not None:
             with contextlib.suppress(ProcessLookupError):
                 process.kill()
