@@ -24,7 +24,7 @@ import logging
 import threading
 from abc import ABC, abstractmethod
 from collections import deque
-from collections.abc import AsyncGenerator, Callable, Iterable, Iterator
+from collections.abc import AsyncGenerator, Callable, Generator, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
 
@@ -190,7 +190,7 @@ class _PocketTTS(ABC, Generic[_SpeakerT]):
     @abstractmethod
     def _stream(
         self, model: _SpeakerT, text: str, stop: threading.Event
-    ) -> Iterator[Samples | Tensor]: ...
+    ) -> Generator[Samples | Tensor, None, None]: ...
 
     async def warm_up(self) -> None:
         """Load the model and render a short word before the first real answer."""
@@ -222,10 +222,13 @@ class _PocketTTS(ABC, Generic[_SpeakerT]):
                         f"the page plays {protocol.SPEAKER_RATE} Hz"
                     )
                 raw = self._stream(self._model, text, stop)
-                for piece in shape_edges(raw, protocol.SPEAKER_RATE, pause_after(text)):
-                    if stop.is_set():
-                        break
-                    loop.call_soon_threadsafe(queue.put_nowait, to_pcm16(piece))
+                try:
+                    for piece in shape_edges(raw, protocol.SPEAKER_RATE, pause_after(text)):
+                        if stop.is_set():
+                            break
+                        loop.call_soon_threadsafe(queue.put_nowait, to_pcm16(piece))
+                finally:
+                    raw.close()  # here, on this worker, before the next piece may start
             except Exception as error:
                 loop.call_soon_threadsafe(queue.put_nowait, error)
             finally:
@@ -268,8 +271,10 @@ class PocketTurkishTTS(_PocketTTS[_Model]):
         if seed is not None:
             self._options["seed"] = seed
 
-    def _stream(self, model: _Model, text: str, stop: threading.Event) -> Iterator[Samples]:
-        return model.stream(text, **self._options)
+    def _stream(
+        self, model: _Model, text: str, stop: threading.Event
+    ) -> Generator[Samples, None, None]:
+        yield from model.stream(text, **self._options)
 
 
 class PocketEnglishTTS(_PocketTTS[_EnglishModel]):
@@ -288,9 +293,18 @@ class PocketEnglishTTS(_PocketTTS[_EnglishModel]):
 
     def _stream(
         self, model: _EnglishModel, text: str, stop: threading.Event
-    ) -> Iterator[Samples | Tensor]:
+    ) -> Generator[Samples | Tensor, None, None]:
         if self._state is None:
             self._state = model.get_state_for_audio_prompt(self._voice)
-        return model.generate_audio_stream(
+        stream = model.generate_audio_stream(
             self._state, text, frames_after_eos=0, copy_state=True, stop=stop
         )
+        try:
+            for chunk in stream:  # noqa: UP028 - ``yield from`` would close ``stream`` on close
+                yield chunk
+        finally:
+            # pocket-tts joins its decoder thread only at the end of the stream. A stopped piece
+            # is read to that end (``stop`` makes it a few frames) and dropped, so the next piece
+            # never decodes beside the last one's thread.
+            for _ in stream:
+                pass

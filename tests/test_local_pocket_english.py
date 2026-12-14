@@ -97,6 +97,26 @@ async def test_closing_english_stream_stops_the_model_mid_generation() -> None:
     assert model.stopped
 
 
+class ThreadedModel(FakeEnglishModel):
+    """Like pocket-tts: after the stop, a frame or two still come, and the decoder thread is
+    joined only once the stream has been read to its end."""
+
+    joined = False
+
+    def remaining_chunks(self, stop: threading.Event) -> Iterator[Samples]:
+        stop.wait(timeout=2)
+        yield np.full(1920, 0.25, dtype=np.float32)
+        self.joined = True
+
+
+async def test_a_stopped_english_piece_is_read_to_its_end_before_the_next_starts() -> None:
+    model = ThreadedModel()
+    async with aclosing(PocketEnglishTTS(loader=lambda: model)) as tts:
+        async with aclosing(tts.synthesize("A long sentence")) as stream:
+            assert await anext(stream)
+        assert model.joined
+
+
 async def test_cancelling_the_consumer_while_waiting_for_audio_stops_generation() -> None:
     model = WaitingModel()
     first_chunk = asyncio.Event()
