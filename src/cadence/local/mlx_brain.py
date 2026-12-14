@@ -323,7 +323,16 @@ class MlxBrain:
             loop = asyncio.get_running_loop()
             queue: asyncio.Queue[object] = asyncio.Queue()
             stop = threading.Event()
-            splitter = PieceSplitter(first_min_words=3, first_max_words=8)
+            # The first piece is what the user waits for, so it is cut short (3 words at most).
+            # A canned exact answer is already free to produce: keep it whole, no mid-number cut.
+            exact = (
+                self._copy.exact_answer(user_text) if self._copy.exact_answer is not None else None
+            )
+            splitter = (
+                PieceSplitter(first_min_words=1, first_max_words=18)
+                if exact is not None
+                else PieceSplitter(first_min_words=2, first_max_words=3)
+            )
             said: list[str] = []
 
             def put(item: object) -> None:
@@ -331,11 +340,9 @@ class MlxBrain:
 
             def work() -> None:
                 try:
-                    if self._copy.exact_answer is not None:
-                        exact = self._copy.exact_answer(user_text)
-                        if exact is not None:
-                            put(exact)
-                            return
+                    if exact is not None:
+                        put(exact)
+                        return
                     self._ensure_loaded()  # a reply that comes first is slow once, not broken
                     ids = self._engine.encode(self._messages(turn))
                     if self._trim_history_if_needed(len(ids)):

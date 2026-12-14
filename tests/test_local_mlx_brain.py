@@ -69,6 +69,15 @@ async def test_a_turn_streams_pieces_the_first_with_at_least_three_words() -> No
     await brain.aclose()
 
 
+async def test_the_first_piece_of_a_reply_is_at_most_three_words() -> None:
+    """The user hears nothing until the first piece exists: it is cut short on purpose."""
+    brain = MlxBrain(FakeEngine(["Tabii, bence haklısın. Başka bir şey var mı?"]), copy=LOCAL)
+    pieces = await collect(brain, "Bence haklıydım")
+    assert len(pieces[0].split()) <= 3
+    assert " ".join(pieces) == "Tabii, bence haklısın. Başka bir şey var mı?"
+    await brain.aclose()
+
+
 async def test_the_second_turn_reads_only_what_is_new() -> None:
     engine = FakeEngine(["Tabii, evet.", "Güzel, devam et."])
     brain = MlxBrain(engine, copy=LOCAL)
