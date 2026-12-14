@@ -12,6 +12,11 @@ The cache is matched to each new prompt token by token. Whatever differs (an ans
 not hear to the end, a note) is cut off the end of the cache and re-read; everything before it is
 kept. One worker thread owns the model: MLX is not thread safe and a second turn must wait for
 the first to stop anyway.
+
+What is left to read after an early prefix is often a handful of tokens, and that is the one size
+MLX is slow at: on the same M4 three to nine tokens take 0.12 to 0.69 s, ten to sixteen take
+0.09 s (``local/bench_feed_batch.py``). Such a read is widened with the tokens before it
+(``FAST_BATCH_TOKENS``).
 """
 
 from __future__ import annotations
@@ -43,6 +48,10 @@ MAX_CONTEXT_TOKENS = 900
 IDLE_COMPACT_TOKENS = 650
 #: When the conversation outgrows that, keep this many tokens of the newest exchanges.
 KEEP_TOKENS = 250
+#: A read of three or more tokens is made at least this long. Below ten, MLX multiplies the
+#: quantized weights one token at a time; from ten on it does so in one batch, which is faster
+#: than five tokens were. Twelve puts every layer of gemma3 4B on the batch path.
+FAST_BATCH_TOKENS = 12
 
 
 class Engine(Protocol):
@@ -249,6 +258,8 @@ class MlxBrain:
                 break
             common += 1
         common = min(common, len(ids) - 1)  # the last prompt token must be fed to get the next
+        if 2 < len(ids) - common < FAST_BATCH_TOKENS:
+            common = max(0, len(ids) - FAST_BATCH_TOKENS)  # re-read a few: faster than a short read
         self._engine.trim(len(self._cached) - common)
         held = self._engine.offset()  # a cache that cannot be cut starts over: believe the engine
         common = min(common, held)
