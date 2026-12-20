@@ -190,6 +190,35 @@ def setup_message(
     return {"setup": setup}
 
 
+def setup_refusal(message: aiohttp.WSMessage) -> str:
+    """Why Google refused the setup, in Google's own words, for the log and the page.
+
+    A refused setup arrives either as a close frame (its code and reason, e.g. 1007 with
+    "Invalid JSON payload received. Unknown name ...") or as a message carrying an error
+    payload instead of ``setupComplete``. Both used to be thrown away, leaving only
+    "refused the setup" to act on. The detail is capped: it is shown to the owner.
+    """
+    if message.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED):
+        reason = str(message.extra or "").strip()
+        return f"close {message.data}: {reason}" if reason else f"close {message.data}"
+    if message.type is aiohttp.WSMsgType.ERROR:
+        return f"socket error: {message.data}"
+    text = message.data if isinstance(message.data, str) else repr(message.data)
+    try:
+        payload = json.loads(text)
+    except (TypeError, ValueError):
+        payload = None
+    if isinstance(payload, dict):
+        error = payload.get("error")
+        if isinstance(error, dict):
+            parts = [str(error[key]) for key in ("code", "status", "message") if error.get(key)]
+            if parts:
+                return ": ".join(parts)[:300]
+        if isinstance(error, str) and error:
+            return error[:300]
+    return text.strip()[:300] or f"an empty {message.type.name.lower()} message"
+
+
 def load_turn_judge() -> turn_end.Judge | None:
     """Smart Turn, loaded before the server takes a call (~0.1 s; the first run downloads 8.7 MB).
     None leaves the turns to Google: ``CADENCE_GEMINI_TURN=google``, or a model that cannot be
@@ -322,7 +351,9 @@ class GeminiLiveConversation:
             await self._ws.send_str(json.dumps(self._setup()))
             reply = await self._ws.receive(timeout=15)
             if "setupComplete" not in str(reply.data):
-                raise RuntimeError("Gemini Live refused the setup")
+                detail = setup_refusal(reply)
+                log.warning("Gemini Live refused the setup: %s", detail)
+                raise RuntimeError(f"Gemini Live refused the setup ({detail})")
         except BaseException:
             await self._ws.close()  # no half-open socket left behind
             raise

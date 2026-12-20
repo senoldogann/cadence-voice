@@ -691,3 +691,29 @@ async def test_a_long_dropped_answer_never_turns_audible_mid_sentence(
     clock[0] += gemini_live.DROP_MAX_S  # then nothing of it for DROP_MAX_S
     await conversation._handle({"serverContent": {"modelTurn": {"parts": [audio()]}}})
     assert page.audio > 0  # the next answer is heard
+
+
+def test_a_refused_setup_says_googles_close_code_and_reason() -> None:
+    import aiohttp
+
+    close = aiohttp.WSMessage(
+        aiohttp.WSMsgType.CLOSE, 1007, 'Invalid JSON payload received. Unknown name "x"'
+    )
+    assert gemini_live.setup_refusal(close) == (
+        'close 1007: Invalid JSON payload received. Unknown name "x"'
+    )
+    bare = aiohttp.WSMessage(aiohttp.WSMsgType.CLOSED, 1006, "")
+    assert gemini_live.setup_refusal(bare) == "close 1006"
+
+
+def test_a_refused_setup_says_googles_error_payload() -> None:
+    import aiohttp
+
+    reply = aiohttp.WSMessage(
+        aiohttp.WSMsgType.TEXT,
+        json.dumps({"error": {"code": 400, "status": "INVALID_ARGUMENT", "message": "bad model"}}),
+        "",
+    )
+    assert gemini_live.setup_refusal(reply) == "400: INVALID_ARGUMENT: bad model"
+    plain = aiohttp.WSMessage(aiohttp.WSMsgType.TEXT, "not json", "")
+    assert gemini_live.setup_refusal(plain) == "not json"
